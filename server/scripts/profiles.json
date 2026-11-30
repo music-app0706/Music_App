@@ -1,0 +1,17 @@
+[
+  {"name": "indie rock", "artists": ["Radiohead", "Pixies", "Modest Mouse", "Pavement", "Built to Spill"]},
+  {"name": "post-rock", "artists": ["Sigur Rós", "Godspeed You! Black Emperor", "Explosions in the Sky", "Mogwai", "Do Make Say Think"]},
+  {"name": "hip-hop", "artists": ["Kendrick Lamar", "MF DOOM", "A Tribe Called Quest", "Earl Sweatshirt", "Little Simz"]},
+  {"name": "jazz", "artists": ["Miles Davis", "John Coltrane", "Thelonious Monk", "Kamasi Washington", "Alice Coltrane"]},
+  {"name": "electronic", "artists": ["Aphex Twin", "Boards of Canada", "Four Tet", "Burial", "Jon Hopkins"]},
+  {"name": "metal", "artists": ["Metallica", "Mastodon", "Deftones", "Opeth", "Converge"]},
+  {"name": "punk", "artists": ["The Clash", "Ramones", "Bad Brains", "IDLES", "Fugazi"]},
+  {"name": "folk", "artists": ["Joni Mitchell", "Nick Drake", "Fleet Foxes", "Sufjan Stevens", "Adrianne Lenker"]},
+  {"name": "r&b and soul", "artists": ["Frank Ocean", "D'Angelo", "Erykah Badu", "SZA", "Solange"]},
+  {"name": "k-pop", "artists": ["BTS", "BLACKPINK", "NewJeans", "Red Velvet", "SHINee"]},
+  {"name": "shoegaze", "artists": ["My Bloody Valentine", "Slowdive", "Swervedriver", "Cocteau Twins", "Chapterhouse"]},
+  {"name": "ambient", "artists": ["Brian Eno", "Stars of the Lid", "Harold Budd", "Grouper", "William Basinski"]},
+  {"name": "country", "artists": ["Johnny Cash", "Dolly Parton", "Sturgill Simpson", "Kacey Musgraves", "Tyler Childers"]},
+  {"name": "classical", "artists": ["Johann Sebastian Bach", "Ludwig van Beethoven", "Arvo Pärt", "Philip Glass", "Max Richter"]},
+  {"name": "afrobeat", "artists": ["Fela Kuti", "Tony Allen", "Ebo Taylor", "Antibalas", "Ibibio Sound Machine"]}
+]
