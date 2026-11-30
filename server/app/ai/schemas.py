@@ -1,11 +1,11 @@
-from pydantic import BaseModel, Field
 from datetime import date
+
+from pydantic import BaseModel, Field
 
 CURRENT_YEAR = date.today().year
 
 
-
-class ParsedRequest(BaseModel): 
+class ParsedRequest(BaseModel):
     # TODO: validate each tag against the genre list (validator, once William's tag list exists)
     tags: list[str] = Field(default_factory=list, max_length=5)
 
@@ -24,4 +24,3 @@ class ParsedRequest(BaseModel):
     seed_artists: list[str] = Field(default_factory=list, max_length=5)
 
     unsupported: list[str] = Field(default_factory=list, max_length=5)
-    
