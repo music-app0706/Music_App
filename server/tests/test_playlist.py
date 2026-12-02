@@ -43,8 +43,8 @@ def fake_sources(monkeypatch):
     monkeypatch.setattr(playlist, "artist_top_recordings", fake_artist_top_recordings)
 
 
-def build(names):
-    return playlist.build_playlist(ParsedRequest(seed_artists=names))
+def build(names, **options):
+    return playlist.build_playlist(ParsedRequest(seed_artists=names), **options)
 
 
 def test_at_most_two_tracks_per_artist(fake_sources):
@@ -61,9 +61,18 @@ def test_seed_artists_left_out(fake_sources):
 
 
 def test_least_popular_first(fake_sources):
+    # niche starts at 1, so popularity decides the order
     result = build(["Seed One", "Seed Two"])
     order = [track.artist_mbid for track in result.tracks]
     assert order == ["rare", "rare", "mid", "mid", "famous", "famous"]
+
+
+def test_niche_zero_puts_closest_matches_first(fake_sources):
+    # famous is Seed One's closest match and mid is Seed Two's. They tie,
+    # so they stay in seed order. rare is second on both lists.
+    result = build(["Seed One", "Seed Two"], niche=0)
+    order = [track.artist_mbid for track in result.tracks]
+    assert order == ["famous", "famous", "mid", "mid", "rare", "rare"]
 
 
 def test_reason_names_the_seed_that_found_it(fake_sources):
