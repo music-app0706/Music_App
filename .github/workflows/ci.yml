@@ -25,6 +25,27 @@ jobs:
       run:
         working-directory: server
 
+    # A Postgres database just for this run. It's thrown away afterwards.
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: music
+          POSTGRES_PASSWORD: music
+          POSTGRES_DB: music_app
+        ports:
+          - 5432:5432
+        # Wait until Postgres is ready before the steps start.
+        options: >-
+          --health-cmd "pg_isready -U music -d music_app"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    # Tells the app and Alembic where that database is.
+    env:
+      DATABASE_URL: postgresql+psycopg://music:music@localhost:5432/music_app
+
     steps:
       # Download the code.
       - uses: actions/checkout@v5
@@ -39,6 +60,13 @@ jobs:
       # Install the app plus the testing tools.
       - name: Install
         run: pip install -e ".[dev]"
+
+      # Create the tables, then check models.py and the migrations match.
+      # Fails if someone changed a table but forgot to make a migration.
+      - name: Database migrations
+        run: |
+          alembic upgrade head
+          alembic check
 
       # Fail any test that tries to use the internet. Tests should use the
       # saved responses in tests/cassettes instead.
