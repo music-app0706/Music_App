@@ -32,8 +32,13 @@ npm run lint       # check the code for common mistakes
 
 ## Where things are
 
-- `src/App.jsx`: the page
+- `src/App.jsx`: the page. Shows the form, then the playlist (or loading / error).
+- `src/components/RequestForm.jsx`: the form (taste, request text, sliders)
+- `src/components/PlaylistView.jsx`: the playlist, plus its loading and error states
 - `src/api.js`: talks to the backend
+- `src/sample-playlist.json`: a copy of William's sample playlist
+  (`server/tests/data/sample_playlist.json`). While developing, the page shows
+  it if the backend has no `/playlist` endpoint yet.
 - `src/components/ui/`: ready-made pieces from shadcn/ui (buttons, cards…).
   Add more with `npx shadcn@latest add <name>`.
 - `src/index.css`: colors and fonts

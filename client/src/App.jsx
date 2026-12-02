@@ -1,41 +1,37 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import { apiGet } from '@/api'
-import { Badge } from '@/components/ui/badge'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-
-// Checks whether the backend is reachable by calling /health.
-// Returns "checking", "connected" or "offline".
-function useApiStatus() {
-  const [status, setStatus] = useState('checking')
-
-  useEffect(() => {
-    apiGet('/health')
-      .then((data) => setStatus(data.status === 'ok' ? 'connected' : 'offline'))
-      .catch(() => setStatus('offline'))
-  }, [])
-
-  return status
-}
-
-const STATUS_LABELS = {
-  checking: { text: 'Checking…', variant: 'secondary' },
-  connected: { text: 'Connected', variant: 'default' },
-  offline: { text: 'Not reachable', variant: 'destructive' },
-}
+import { createPlaylist } from '@/api'
+import { PlaylistError, PlaylistLoading, PlaylistView } from '@/components/PlaylistView'
+import { RequestForm } from '@/components/RequestForm'
+import { Card, CardContent } from '@/components/ui/card'
 
 export default function App() {
-  const status = useApiStatus()
-  const label = STATUS_LABELS[status]
+  // status is "idle" (nothing asked yet), "loading", "done" or "error".
+  const [result, setResult] = useState({ status: 'idle' })
+  const lastRequest = useRef(null)
+  const resultsRef = useRef(null)
+
+  async function makePlaylist(request) {
+    lastRequest.current = request
+    setResult({ status: 'loading' })
+    try {
+      const playlist = await createPlaylist(request)
+      setResult({ status: 'done', playlist })
+    } catch (error) {
+      setResult({ status: 'error', error })
+    }
+  }
+
+  // Scroll down to the results when a new playlist starts loading,
+  // so people on phones see it without scrolling themselves.
+  useEffect(() => {
+    if (result.status === 'loading') {
+      resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [result.status])
 
   return (
-    <main className="mx-auto flex min-h-svh max-w-2xl flex-col gap-6 px-4 py-12">
+    <main className="mx-auto flex min-h-svh max-w-2xl flex-col gap-8 px-4 py-12">
       <header className="flex flex-col gap-2">
         <h1 className="text-3xl font-semibold tracking-tight">Music App</h1>
         <p className="text-muted-foreground">
@@ -45,20 +41,21 @@ export default function App() {
       </header>
 
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            API <Badge variant={label.variant}>{label.text}</Badge>
-          </CardTitle>
-          <CardDescription>
-            {status === 'offline'
-              ? 'Start the backend with "docker compose up" from the project folder.'
-              : 'The website can reach the backend.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          The playlist page comes next.
+        <CardContent>
+          <RequestForm onSubmit={makePlaylist} busy={result.status === 'loading'} />
         </CardContent>
       </Card>
+
+      <div ref={resultsRef} className="scroll-mt-6">
+        {result.status === 'loading' && <PlaylistLoading />}
+        {result.status === 'error' && (
+          <PlaylistError
+            error={result.error}
+            onRetry={() => makePlaylist(lastRequest.current)}
+          />
+        )}
+        {result.status === 'done' && <PlaylistView playlist={result.playlist} />}
+      </div>
     </main>
   )
 }
