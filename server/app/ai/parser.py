@@ -1,4 +1,5 @@
 import logging
+from functools import cache
 
 from google import genai
 
@@ -11,7 +12,11 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-client = genai.Client(api_key=settings.gemini_api_key)
+
+@cache
+def get_client() -> genai.Client:
+    return genai.Client(api_key=settings.gemini_api_key)
+
 
 SYSTEM_INSTRUCTION = """\
 # Role
@@ -118,7 +123,7 @@ def fix_pre_1900_years(parsed: ParsedRequest) -> ParsedRequest:
 
 def parse_request(text: str) -> ParsedRequest | None:
     try:
-        interaction = client.interactions.create(
+        interaction = get_client().interactions.create(
             model="gemini-3.5-flash-lite",
             system_instruction=SYSTEM_INSTRUCTION,
             input=text,
