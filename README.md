@@ -1,5 +1,66 @@
 # Music_App
 
+Tell the app what music you like and what you're in the mood for, and it
+makes a playlist of real tracks from artists you probably haven't heard.
+
+## Setup
+
+### What you need
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), to run the API and database
+- Node.js 22 or newer, to run the website
+- Python 3.14, only if you want to run the tests or scripts outside Docker
+
+### 1. Add your API keys
+
+```bash
+cp server/.env.example server/.env
+```
+
+Then open `server/.env` and fill in `LISTENBRAINZ_TOKEN` and `GEMINI_API_KEY`.
+The file says where to get each one. Never commit `server/.env`.
+
+### 2. Start the API and database
+
+```bash
+docker compose up --build
+```
+
+The database tables are created automatically. Check it's working at
+http://localhost:8000/health, which should show `{"status":"ok"}`.
+
+### 3. Start the website
+
+In a second terminal:
+
+```bash
+cd client
+npm install
+npm run dev
+```
+
+Open http://localhost:5173.
+
+### Running the tests
+
+```bash
+cd server
+python3.14 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+pytest
+```
+
+### If something goes wrong
+
+- **"Port 5432 is already in use"**, or the API can't log in to the database:
+  another Postgres (like Postgres.app) is using that port. Run
+  `cp .env.example .env` and set `POSTGRES_PORT=5433` in `.env`.
+- **Start the database from scratch:** `docker compose down -v`, then
+  `docker compose up --build`. This erases everything in your local database.
+- **Changing a database table:** see `server/alembic/README`.
+- **More on the website:** see `client/README.md`.
+
 ## Contributing
 
 ### Branch naming
