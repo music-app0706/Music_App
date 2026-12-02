@@ -1,64 +1,66 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import { apiGet } from '@/api'
-import { Badge } from '@/components/ui/badge'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-
-// Checks whether the backend is reachable by calling /health.
-// Returns "checking", "connected" or "offline".
-function useApiStatus() {
-  const [status, setStatus] = useState('checking')
-
-  useEffect(() => {
-    apiGet('/health')
-      .then((data) => setStatus(data.status === 'ok' ? 'connected' : 'offline'))
-      .catch(() => setStatus('offline'))
-  }, [])
-
-  return status
-}
-
-const STATUS_LABELS = {
-  checking: { text: 'Checking…', variant: 'secondary' },
-  connected: { text: 'Connected', variant: 'default' },
-  offline: { text: 'Not reachable', variant: 'destructive' },
-}
+import { createPlaylist } from '@/api'
+import { PlaylistError, PlaylistLoading, PlaylistView } from '@/components/PlaylistView'
+import { RequestForm } from '@/components/RequestForm'
+import { ThemeToggle } from '@/components/ThemeToggle'
+import { Card, CardContent } from '@/components/ui/card'
 
 export default function App() {
-  const status = useApiStatus()
-  const label = STATUS_LABELS[status]
+  // status is "idle" (nothing asked yet), "loading", "done" or "error".
+  // request is what was sent, so "Try again" can send it again.
+  const [result, setResult] = useState({ status: 'idle' })
+  const resultsRef = useRef(null)
+
+  async function makePlaylist(request) {
+    setResult({ status: 'loading', request })
+    try {
+      const playlist = await createPlaylist(request)
+      setResult({ status: 'done', request, playlist })
+    } catch (error) {
+      setResult({ status: 'error', request, error })
+    }
+  }
+
+  // Scroll down to the results when a new playlist starts loading,
+  // so people on phones see it without scrolling themselves.
+  useEffect(() => {
+    if (result.status === 'loading') {
+      resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [result.status])
 
   return (
-    <main className="mx-auto flex min-h-svh max-w-2xl flex-col gap-6 px-4 py-12">
-      <header className="flex flex-col gap-2">
-        <h1 className="text-3xl font-semibold tracking-tight">Music App</h1>
-        <p className="text-muted-foreground">
-          Tell us what you like and what you&apos;re in the mood for, and get a
-          playlist of artists you haven&apos;t heard yet.
-        </p>
+    <main className="mx-auto flex min-h-svh max-w-2xl flex-col gap-8 px-4 py-12">
+      <header className="flex items-start justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-3xl font-semibold tracking-tight">Music App</h1>
+          <p className="text-muted-foreground">
+            Name a few artists you like, choose how niche to go, and get a
+            playlist of artists you probably haven&apos;t heard.
+          </p>
+        </div>
+        <ThemeToggle />
       </header>
 
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            API <Badge variant={label.variant}>{label.text}</Badge>
-          </CardTitle>
-          <CardDescription>
-            {status === 'offline'
-              ? 'Start the backend with "docker compose up" from the project folder.'
-              : 'The website can reach the backend.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          The playlist page comes next.
+        <CardContent>
+          <RequestForm onSubmit={makePlaylist} busy={result.status === 'loading'} />
         </CardContent>
       </Card>
+
+      <div ref={resultsRef} className="scroll-mt-6">
+        {result.status === 'loading' && (
+          <PlaylistLoading artists={result.request.artists} />
+        )}
+        {result.status === 'error' && (
+          <PlaylistError
+            error={result.error}
+            onRetry={() => makePlaylist(result.request)}
+          />
+        )}
+        {result.status === 'done' && <PlaylistView playlist={result.playlist} />}
+      </div>
     </main>
   )
 }

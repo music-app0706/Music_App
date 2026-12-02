@@ -1,0 +1,40 @@
+{
+  "tracks": [
+    {
+      "recording_mbid": "e66b1022-d2d4-4d92-8916-72970de6426e",
+      "recording_name": "Archangel",
+      "artist_mbid": "9ddce51c-2b75-4b3e-ac8c-1db09e7c89c6",
+      "artist_name": "Burial",
+      "release_name": "Untrue",
+      "caa_release_mbid": "e08c3db9-fc33-4d4e-b8b7-818d34228bef",
+      "reason": "Similar to Four Tet"
+    },
+    {
+      "recording_mbid": "1ceb8b3d-fc7b-4b05-902f-2fec4170b9cd",
+      "recording_name": "Ghost Hardware",
+      "artist_mbid": "9ddce51c-2b75-4b3e-ac8c-1db09e7c89c6",
+      "artist_name": "Burial",
+      "release_name": "Untrue",
+      "caa_release_mbid": "e08c3db9-fc33-4d4e-b8b7-818d34228bef",
+      "reason": "Similar to Four Tet"
+    },
+    {
+      "recording_mbid": "9bbe79f9-f147-4c0c-8b8d-3e32ba9cd34c",
+      "recording_name": "Yoruba Road",
+      "artist_mbid": "ea524cc6-191a-4c05-ab88-3bb5c0880ca5",
+      "artist_name": "The Allenko Brotherhood Ensemble & Tony Allen vs. Boozoo Bajou",
+      "release_name": "Satta",
+      "caa_release_mbid": "a40efedc-b482-4bba-8e7b-9350999afcb3",
+      "reason": "Similar to Fela Kuti"
+    },
+    {
+      "recording_mbid": "2d4fc761-550b-417c-a84d-65cdf3b8b844",
+      "recording_name": "Secret Agent",
+      "artist_mbid": "ea524cc6-191a-4c05-ab88-3bb5c0880ca5",
+      "artist_name": "Tony Allen",
+      "release_name": "Secret Agent",
+      "caa_release_mbid": "bda719b4-7ddd-46d8-99e9-2031e1d5a1e3",
+      "reason": "Similar to Fela Kuti"
+    }
+  ]
+}
