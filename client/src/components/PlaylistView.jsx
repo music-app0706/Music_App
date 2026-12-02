@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Music } from 'lucide-react'
+import { Download, Music } from 'lucide-react'
 
+import { downloadFile, exportFilename, playlistToCsv, playlistToText } from '@/lib/export'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -67,16 +68,44 @@ function TrackRow({ track, number }) {
   )
 }
 
+// Buttons to download the playlist as a CSV (for spreadsheets) or a text list.
+function ExportButtons({ tracks }) {
+  const name = exportFilename()
+  return (
+    <div className="flex gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label="Download CSV"
+        onClick={() => downloadFile(`${name}.csv`, playlistToCsv(tracks), 'text/csv')}
+      >
+        <Download aria-hidden="true" /> CSV
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label="Download text"
+        onClick={() => downloadFile(`${name}.txt`, playlistToText(tracks), 'text/plain')}
+      >
+        <Download aria-hidden="true" /> Text
+      </Button>
+    </div>
+  )
+}
+
 export function PlaylistView({ playlist }) {
   const { tracks } = playlist
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex items-baseline justify-between">
-        <h2 className="text-xl font-semibold">Your playlist</h2>
-        <span className="text-sm text-muted-foreground">
-          {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-baseline gap-3">
+          <h2 className="text-xl font-semibold">Your playlist</h2>
+          <span className="text-sm text-muted-foreground">
+            {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
+          </span>
+        </div>
+        <ExportButtons tracks={tracks} />
       </div>
 
       {playlist.isSample && (

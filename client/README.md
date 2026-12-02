@@ -35,6 +35,7 @@ npm run lint       # check the code for common mistakes
 - `src/App.jsx`: the page. Shows the form, then the playlist (or loading / error).
 - `src/components/RequestForm.jsx`: the form (taste, request text, sliders)
 - `src/components/PlaylistView.jsx`: the playlist, plus its loading and error states
+- `src/lib/export.js`: turns a playlist into a CSV or text file for download
 - `src/api.js`: talks to the backend
 - `src/sample-playlist.json`: a copy of William's sample playlist
   (`server/tests/data/sample_playlist.json`). While developing, the page shows
