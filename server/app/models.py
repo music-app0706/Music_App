@@ -24,8 +24,12 @@ def make_share_code() -> str:
     return secrets.token_urlsafe(8)
 
 
-class Playlist(Base):
-    """A playlist the app made. Share links load it by its id."""
+class SavedPlaylist(Base):
+    """A playlist the app made and saved. Share links load it by its id.
+
+    It's called SavedPlaylist so it doesn't clash with Playlist in
+    app/engine/schemas.py, which is the playlist the engine sends back.
+    """
 
     __tablename__ = "playlists"
 
@@ -39,6 +43,14 @@ class Playlist(Base):
     # recording_name, artist_mbid, artist_name, release_name (optional),
     # caa_release_mbid (optional) and reason.
     tracks: Mapped[list[dict]] = mapped_column(JSONB)
+
+    # What the user sent: the request text, slider values and taste input.
+    # Refining a playlist ("more 90s") needs this to make it again.
+    request: Mapped[dict | None] = mapped_column(JSONB)
+
+    # What Gemini understood from the request. Empty (None) when Gemini
+    # couldn't understand it and the user picked mood buttons instead.
+    parsed_request: Mapped[dict | None] = mapped_column(JSONB)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
