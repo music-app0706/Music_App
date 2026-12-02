@@ -1,0 +1,20 @@
+Migrations: files that create and change the database tables.
+
+Each file in versions/ is one change, applied in order. When you run
+`docker compose up`, the API applies any new ones before it starts, so
+everyone's database stays up to date.
+
+To change a table:
+1. Edit app/models.py.
+2. Start the database: docker compose up -d db
+3. From the server folder, make a migration:
+       alembic revision --autogenerate -m "add genre to playlists"
+4. Open the new file in versions/ and check it does what you expect.
+5. Apply it: alembic upgrade head
+6. Commit the new file along with your models.py change.
+
+Useful commands (run from the server folder):
+    alembic upgrade head      apply all migrations
+    alembic downgrade -1      undo the last one
+    alembic current           show which migration the database is on
+    alembic history           list all migrations
