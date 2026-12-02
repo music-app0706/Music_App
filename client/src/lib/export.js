@@ -39,7 +39,7 @@ export function playlistToText(tracks) {
     (track, index) =>
       `${index + 1}. ${track.artist_name} - ${track.recording_name}\n   ${track.reason}`,
   )
-  return `My Music App playlist\n\n${lines.join('\n\n')}\n`
+  return `My SideStream playlist\n\n${lines.join('\n\n')}\n`
 }
 
 // Saves text as a file in the browser's downloads.
@@ -57,8 +57,8 @@ export function downloadFile(filename, content, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-// Like "music-app-playlist-2026-12-02".
+// Like "sidestream-playlist-2026-12-02".
 export function exportFilename() {
   const today = new Date().toLocaleDateString('en-CA') // YYYY-MM-DD, local time
-  return `music-app-playlist-${today}`
+  return `sidestream-playlist-${today}`
 }
