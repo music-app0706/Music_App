@@ -3,22 +3,22 @@ import { useEffect, useRef, useState } from 'react'
 import { createPlaylist } from '@/api'
 import { PlaylistError, PlaylistLoading, PlaylistView } from '@/components/PlaylistView'
 import { RequestForm } from '@/components/RequestForm'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { Card, CardContent } from '@/components/ui/card'
 
 export default function App() {
   // status is "idle" (nothing asked yet), "loading", "done" or "error".
+  // request is what was sent, so "Try again" can send it again.
   const [result, setResult] = useState({ status: 'idle' })
-  const lastRequest = useRef(null)
   const resultsRef = useRef(null)
 
   async function makePlaylist(request) {
-    lastRequest.current = request
-    setResult({ status: 'loading' })
+    setResult({ status: 'loading', request })
     try {
       const playlist = await createPlaylist(request)
-      setResult({ status: 'done', playlist })
+      setResult({ status: 'done', request, playlist })
     } catch (error) {
-      setResult({ status: 'error', error })
+      setResult({ status: 'error', request, error })
     }
   }
 
@@ -32,12 +32,15 @@ export default function App() {
 
   return (
     <main className="mx-auto flex min-h-svh max-w-2xl flex-col gap-8 px-4 py-12">
-      <header className="flex flex-col gap-2">
-        <h1 className="text-3xl font-semibold tracking-tight">Music App</h1>
-        <p className="text-muted-foreground">
-          Tell us what you like and what you&apos;re in the mood for, and get a
-          playlist of artists you haven&apos;t heard yet.
-        </p>
+      <header className="flex items-start justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-3xl font-semibold tracking-tight">Music App</h1>
+          <p className="text-muted-foreground">
+            Name a few artists you like, choose how niche to go, and get a
+            playlist of artists you probably haven&apos;t heard.
+          </p>
+        </div>
+        <ThemeToggle />
       </header>
 
       <Card>
@@ -47,11 +50,13 @@ export default function App() {
       </Card>
 
       <div ref={resultsRef} className="scroll-mt-6">
-        {result.status === 'loading' && <PlaylistLoading />}
+        {result.status === 'loading' && (
+          <PlaylistLoading artists={result.request.artists} />
+        )}
         {result.status === 'error' && (
           <PlaylistError
             error={result.error}
-            onRetry={() => makePlaylist(lastRequest.current)}
+            onRetry={() => makePlaylist(result.request)}
           />
         )}
         {result.status === 'done' && <PlaylistView playlist={result.playlist} />}

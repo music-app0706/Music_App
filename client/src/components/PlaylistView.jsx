@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Download, Music } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Check, Download, Music } from 'lucide-react'
 
 import { downloadFile, exportFilename, playlistToCsv, playlistToText } from '@/lib/export'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -93,17 +93,59 @@ function ExportButtons({ tracks }) {
   )
 }
 
+// Credits the music data, which the plan (and the data sources) ask for.
+function DataCredits() {
+  return (
+    <p className="text-xs text-muted-foreground">
+      Music data from{' '}
+      <a href="https://musicbrainz.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+        MusicBrainz
+      </a>{' '}
+      and{' '}
+      <a href="https://listenbrainz.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+        ListenBrainz
+      </a>
+      . Album covers from the{' '}
+      <a href="https://coverartarchive.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+        Cover Art Archive
+      </a>
+      .
+    </p>
+  )
+}
+
 export function PlaylistView({ playlist }) {
   const { tracks } = playlist
+
+  // The engine sends back no tracks when it can't find any of the artists.
+  if (tracks.length === 0) {
+    return (
+      <Alert>
+        <AlertTitle>We couldn&apos;t find those artists</AlertTitle>
+        <AlertDescription>
+          Check the spelling, or try different artists.
+        </AlertDescription>
+      </Alert>
+    )
+  }
 
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3">
-          <h2 className="text-xl font-semibold">Your playlist</h2>
-          <span className="text-sm text-muted-foreground">
-            {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
-          </span>
+        <div className="flex flex-col gap-1">
+          <div className="flex items-baseline gap-3">
+            <h2 className="text-xl font-semibold">Your playlist</h2>
+            <span className="text-sm text-muted-foreground">
+              {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
+            </span>
+          </div>
+          {/* The id is the share code the database made when it saved it. */}
+          {playlist.id && (
+            <p className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Check className="size-3.5" aria-hidden="true" />
+              Saved as <span className="font-mono">{playlist.id}</span>
+            </p>
+          )}
         </div>
         <ExportButtons tracks={tracks} />
       </div>
@@ -123,15 +165,43 @@ export function PlaylistView({ playlist }) {
           <TrackRow key={track.recording_mbid} track={track} number={index + 1} />
         ))}
       </ol>
+
+      <DataCredits />
     </section>
   )
 }
 
-// Grey placeholder rows while the playlist is being made.
-export function PlaylistLoading() {
+// Counts the seconds since it appeared, so people can see it's still working.
+function useSecondsSince() {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return seconds
+}
+
+// "Burial", "Burial and Four Tet", "Burial, Four Tet and Bonobo"
+function joinNames(names) {
+  if (names.length <= 1) return names.join('')
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+// Shown while the playlist is being made. It takes about 30 seconds,
+// so it says so, counts the seconds and shows grey placeholder rows.
+export function PlaylistLoading({ artists = [] }) {
+  const seconds = useSecondsSince()
+
   return (
-    <section className="flex flex-col gap-4" aria-busy="true" aria-label="Loading playlist">
-      <Skeleton className="h-7 w-40" />
+    <section className="flex flex-col gap-4" aria-busy="true">
+      <div className="flex flex-col gap-1" role="status">
+        <p className="font-medium">
+          Finding artists similar to {joinNames(artists)}…
+        </p>
+        <p className="text-sm text-muted-foreground">
+          This takes about 30 seconds. <span className="tabular-nums">{seconds}s</span>
+        </p>
+      </div>
       <div className="divide-y rounded-xl border">
         {Array.from({ length: 6 }, (_, index) => (
           <div key={index} className="flex items-center gap-3 p-3">
@@ -148,22 +218,40 @@ export function PlaylistLoading() {
   )
 }
 
-// Shown when making the playlist failed, with a button to try again.
+// Picks the message to show for an error.
+function errorMessage(error) {
+  if (error.name === 'TimeoutError') {
+    return 'This took too long. Please try again.'
+  }
+  // A 4xx error with a message (like "None of those artists were found")
+  // is about the request, so show the backend's own words.
+  if (error.status >= 400 && error.status < 500 && error.detail) {
+    return error.detail
+  }
+  return 'Something went wrong on our side. Please try again.'
+}
+
+// Shown when making the playlist failed. "Try again" only shows when trying
+// again could help: not for 4xx errors, which are about what was asked.
 export function PlaylistError({ error, onRetry }) {
+  const aboutTheRequest = error.status >= 400 && error.status < 500
   return (
     <Alert variant="destructive">
       <AlertTitle>We couldn&apos;t make your playlist</AlertTitle>
       <AlertDescription className="flex flex-col items-start">
-        <p>Something went wrong on our side. Please try again.</p>
+        <p>{errorMessage(error)}</p>
         {/* While developing, also show the technical error. */}
         {import.meta.env.DEV && (
           <p className="font-mono text-xs">
-            {error.message}. Is the backend running (docker compose up)?
+            {error.message}
+            {!aboutTheRequest && '. Is the backend running (docker compose up)?'}
           </p>
         )}
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          Try again
-        </Button>
+        {!aboutTheRequest && (
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        )}
       </AlertDescription>
     </Alert>
   )

@@ -124,6 +124,13 @@
   body {
     @apply bg-background text-foreground;
     }
+  /* Makes scrollbars and form controls match light or dark mode. */
+  :root {
+    color-scheme: light;
+    }
+  .dark {
+    color-scheme: dark;
+    }
   html {
     @apply font-sans;
     }
