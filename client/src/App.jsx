@@ -34,7 +34,7 @@ export default function App() {
     <main className="mx-auto flex min-h-svh max-w-2xl flex-col gap-8 px-4 py-12">
       <header className="flex items-start justify-between gap-4">
         <div className="flex flex-col gap-2">
-          <h1 className="text-3xl font-semibold tracking-tight">Music App</h1>
+          <h1 className="text-3xl font-semibold tracking-tight">SideStream</h1>
           <p className="text-muted-foreground">
             Name a few artists you like, choose how niche to go, and get a
             playlist of artists you probably haven&apos;t heard.
