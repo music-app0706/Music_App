@@ -29,7 +29,7 @@ def upgrade() -> None:
     )
     op.create_table(
         "ratings",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("playlist_id", sa.String(length=64), nullable=False),
         sa.Column("recording_mbid", sa.String(length=36), nullable=False),
         sa.Column("thumbs_up", sa.Boolean(), nullable=False),
