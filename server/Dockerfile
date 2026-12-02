@@ -14,6 +14,10 @@ COPY pyproject.toml ./
 COPY app ./app
 RUN pip install .
 
+# The migrations that create the database tables.
+COPY alembic.ini ./
+COPY alembic ./alembic
+
 # Run the app as a normal user instead of the admin (root) user, for safety.
 RUN useradd --create-home appuser
 USER appuser
@@ -24,5 +28,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"
 
-# Start the API.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Create or update the database tables, then start the API.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]

@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
     listenbrainz_token: str = ""
     gemini_api_key: str = ""
+    # Where the Postgres database is. The default matches docker-compose.yml,
+    # so it works when you run the API yourself and the database in Docker.
+    # Inside Docker, docker-compose.yml sets DATABASE_URL to point at "db".
+    database_url: str = "postgresql+psycopg://music:music@localhost:5432/music_app"
 
 
 settings = Settings()
