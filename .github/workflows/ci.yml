@@ -1,4 +1,5 @@
-# Runs the server tests on every pull request and every push to main.
+# Runs the server tests and checks the website builds, on every pull request
+# and every push to main.
 name: CI
 
 on:
@@ -43,3 +44,34 @@ jobs:
       # saved responses in tests/cassettes instead.
       - name: Run tests
         run: pytest -q --block-network
+
+  website:
+    name: Website build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: client
+
+    steps:
+      # Download the code.
+      - uses: actions/checkout@v5
+
+      # Install Node.js 22, and reuse packages downloaded on earlier runs.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      # Install the exact package versions in package-lock.json.
+      - name: Install
+        run: npm ci
+
+      # Check the code for common mistakes.
+      - name: Lint
+        run: npm run lint
+
+      # Make sure the website builds without errors.
+      - name: Build
+        run: npm run build
