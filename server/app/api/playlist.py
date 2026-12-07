@@ -1,12 +1,14 @@
 import logging
+import math
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlalchemy.orm import Session
 
 from app.ai.parser import parse_request
 from app.ai.schemas import ParsedRequest
+from app.api.rate_limit import client_ip, playlist_limiter
 from app.config import settings
 from app.db import get_db
 from app.engine.playlist import build_playlist
@@ -98,13 +100,27 @@ def empty_message(why_empty: str | None, had_artists: bool) -> str:
 # the server keeps answering in the meantime.
 @router.post("/playlist")
 def create_playlist(
-    body: PlaylistRequest, db: Annotated[Session, Depends(get_db)]
+    body: PlaylistRequest,
+    http_request: Request,
+    db: Annotated[Session, Depends(get_db)],
 ) -> PlaylistResponse:
     # Without a token every ListenBrainz call fails and the engine returns
     # no tracks, which would look like "artists not found". Fail loudly instead.
     if not settings.listenbrainz_token:
         logger.error("LISTENBRAINZ_TOKEN is not set in server/.env")
         raise HTTPException(503, "The server is missing its ListenBrainz token.")
+
+    # Counted here, after the input is checked, so a mistyped form doesn't
+    # use up a build. Builds that find nothing still count: they cost the same.
+    wait = playlist_limiter.check(client_ip(http_request), settings.playlists_per_hour)
+    if wait is not None:
+        minutes = math.ceil(wait / 60)
+        raise HTTPException(
+            429,
+            "You've made a lot of playlists in the last hour. "
+            f"Try again in {minutes} minute{'' if minutes == 1 else 's'}.",
+            headers={"Retry-After": str(math.ceil(wait))},
+        )
 
     parsed = ParsedRequest()
     parse_failed = False

@@ -4,6 +4,7 @@ from sqlalchemy import delete
 
 from app.ai.schemas import ParsedRequest
 from app.api import playlist as playlist_api
+from app.api.rate_limit import playlist_limiter
 from app.config import settings
 from app.db import SessionLocal
 from app.engine.schemas import Playlist, Track
@@ -27,6 +28,12 @@ def has_keys(monkeypatch):
     # CI has no real keys, and the endpoint refuses to run without them.
     monkeypatch.setattr(settings, "listenbrainz_token", "test-token")
     monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+
+
+@pytest.fixture(autouse=True)
+def fresh_rate_limit():
+    # Every test starts with no builds counted against the test client.
+    playlist_limiter.reset()
 
 
 class FakeParser:
@@ -334,3 +341,35 @@ def test_artists_only_works_without_gemini_key(monkeypatch):
     response = post_playlist({"artists": ["Burial"]})
 
     assert response.status_code == 200
+
+
+def test_too_many_playlists_returns_429(monkeypatch):
+    calls = fake_engine(monkeypatch, [TRACK])
+    monkeypatch.setattr(settings, "playlists_per_hour", 2)
+
+    responses = [post_playlist({"artists": ["Burial"]}) for _ in range(3)]
+
+    assert [r.status_code for r in responses] == [200, 200, 429]
+    assert "Try again in 60 minutes" in responses[2].json()["detail"]
+    assert responses[2].headers["Retry-After"] == "3600"
+    assert len(calls) == 2
+
+
+def test_bad_input_does_not_use_up_the_limit(monkeypatch):
+    fake_engine(monkeypatch, [TRACK])
+    monkeypatch.setattr(settings, "playlists_per_hour", 1)
+
+    assert post_playlist({}).status_code == 422
+    assert post_playlist({"artists": ["Burial"]}).status_code == 200
+
+
+def test_another_ip_has_its_own_limit(monkeypatch):
+    fake_engine(monkeypatch, [TRACK])
+    monkeypatch.setattr(settings, "playlists_per_hour", 1)
+    other = TestClient(app, client=("203.0.113.7", 50000))
+
+    assert post_playlist({"artists": ["Burial"]}).status_code == 200
+    response = other.post("/playlist", json={"artists": ["Burial"]})
+
+    assert response.status_code == 200
+    created_ids.append(response.json()["id"])
