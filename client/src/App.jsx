@@ -36,8 +36,8 @@ export default function App() {
         <div className="flex flex-col gap-2">
           <h1 className="text-3xl font-semibold tracking-tight">SideStream</h1>
           <p className="text-muted-foreground">
-            Name a few artists you like, choose how niche to go, and get a
-            playlist of artists you probably haven&apos;t heard.
+            Name a few artists you like or describe a mood, choose how niche
+            to go, and get a playlist of artists you probably haven&apos;t heard.
           </p>
         </div>
         <ThemeToggle />
