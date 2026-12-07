@@ -77,11 +77,18 @@ EMPTY_MESSAGES = {
 NO_ARTISTS_MESSAGE = (
     "We couldn't make a playlist from that yet. Try naming an artist you like."
 )
+GENRES_ONLY_MESSAGE = (
+    "We couldn't find songs in those genres. "
+    "Try a different genre, or name an artist you like."
+)
 FALLBACK_MESSAGE = "We couldn't make a playlist from that. Try different artists."
 
 
 def empty_message(why_empty: str | None, had_artists: bool) -> str:
     if not had_artists:
+        # Without artists, the engine finds songs by genre instead.
+        if why_empty == "no_genre_match":
+            return GENRES_ONLY_MESSAGE
         return NO_ARTISTS_MESSAGE
     return EMPTY_MESSAGES.get(why_empty, FALLBACK_MESSAGE)
 

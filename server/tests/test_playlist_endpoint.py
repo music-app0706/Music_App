@@ -264,14 +264,24 @@ def test_empty_playlist_message_says_why(monkeypatch, why_empty, words):
     assert words in response.json()["detail"]
 
 
-def test_no_artists_at_all_suggests_one_whatever_the_reason(monkeypatch, parser):
+def test_no_artists_and_no_genres_suggests_an_artist(monkeypatch, parser):
     fake_engine(monkeypatch, [], why_empty="no_seeds")
-    parser.result = ParsedRequest(mood="studying", tags=["ambient"])
+    parser.result = ParsedRequest(mood="studying")
 
-    response = post_playlist({"request": "ambient for studying"})
+    response = post_playlist({"request": "something for studying"})
 
     assert response.status_code == 422
     assert "Try naming an artist" in response.json()["detail"]
+
+
+def test_genres_only_with_no_match_says_so(monkeypatch, parser):
+    fake_engine(monkeypatch, [], why_empty="no_genre_match")
+    parser.result = ParsedRequest(tags=["ambient"])
+
+    response = post_playlist({"request": "ambient"})
+
+    assert response.status_code == 422
+    assert "couldn't find songs in those genres" in response.json()["detail"]
 
 
 @pytest.mark.parametrize(
