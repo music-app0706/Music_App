@@ -31,6 +31,8 @@ class SavedPlaylistResponse(BaseModel):
     tracks: list[Track]
     created_at: datetime
     # What the playlist was made from, so a shared page can say so.
+    # artists are the ones the engine used: typed ones plus any Gemini found
+    # in the mood text. request is the mood text as typed.
     artists: list[str]
     request: str
     # Thumbs so far: recording_mbid -> true (up) or false (down).
@@ -60,13 +62,17 @@ def get_saved_playlist(
 ) -> SavedPlaylistResponse:
     playlist = get_playlist_or_404(db, playlist_id)
     ratings = db.scalars(select(Rating).where(Rating.playlist_id == playlist_id))
-    # Older playlists may not have a saved request, so fall back to empty.
+    # Older playlists may not have these saved, so fall back to empty.
     request = playlist.request or {}
+    parsed = playlist.parsed_request or {}
+    # The artists the engine used (typed + found by Gemini). Playlists saved
+    # before that was stored only have the typed artists.
+    artists = parsed.get("seed_artists") or request.get("artists", [])
     return SavedPlaylistResponse(
         id=playlist.id,
         tracks=playlist.tracks,
         created_at=playlist.created_at,
-        artists=request.get("artists", []),
+        artists=artists,
         request=request.get("request", ""),
         ratings={rating.recording_mbid: rating.thumbs_up for rating in ratings},
     )

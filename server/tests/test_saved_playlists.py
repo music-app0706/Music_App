@@ -43,10 +43,10 @@ TRACKS = [
 created_ids: list[str] = []
 
 
-def save_playlist(request: dict | None = None) -> str:
+def save_playlist(request: dict | None = None, parsed_request: dict | None = None) -> str:
     """Save a playlist straight to the database and return its share code."""
     with SessionLocal() as db:
-        playlist = SavedPlaylist(tracks=TRACKS, request=request)
+        playlist = SavedPlaylist(tracks=TRACKS, request=request, parsed_request=parsed_request)
         db.add(playlist)
         db.commit()
         created_ids.append(playlist.id)
@@ -88,6 +88,19 @@ def test_get_saved_playlist():
     assert body["request"] == "late night"
     assert body["ratings"] == {}
     assert body["created_at"]
+
+
+def test_artists_come_from_what_the_engine_used():
+    # Typed nothing, but Gemini found two artists in the mood text.
+    playlist_id = save_playlist(
+        {"artists": [], "request": "like Burial and Four Tet", "niche": 0.5},
+        {"seed_artists": ["Burial", "Four Tet"]},
+    )
+
+    body = client.get(f"/playlists/{playlist_id}").json()
+
+    assert body["artists"] == ["Burial", "Four Tet"]
+    assert body["request"] == "like Burial and Four Tet"
 
 
 def test_playlist_without_saved_request_still_loads():
