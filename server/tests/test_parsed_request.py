@@ -71,7 +71,7 @@ def test_unsupported_stays_at_five():
     assert parsed.unsupported[:2] == ["20 songs", "instrumental only"]
 
 
-def test_gemini_schema_is_unchanged():
+def test_gemini_schema_fields():
     # Gemini gets this schema; the validator must not change what it asks for.
     properties = ParsedRequest.model_json_schema()["properties"]
     assert set(properties) == {
@@ -81,9 +81,11 @@ def test_gemini_schema_is_unchanged():
         "mood_tags",
         "year_min",
         "year_max",
+        "popularity",
         "seed_artists",
         "unsupported",
     }
+    assert ParsedRequest().popularity is None
 
 
 def test_blank_genres_are_skipped_quietly():
