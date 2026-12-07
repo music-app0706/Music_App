@@ -77,6 +77,22 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Evidence */
+        Evidence: {
+            /** Similar To */
+            similar_to?: string | null;
+            /** Match Rank */
+            match_rank?: number | null;
+            /** Listeners */
+            listeners?: number | null;
+            /** Genres */
+            genres?: string[];
+            /**
+             * Mood Match
+             * @default false
+             */
+            mood_match?: boolean;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -174,6 +190,7 @@ export interface components {
             caa_release_mbid?: string | null;
             /** Reason */
             reason: string;
+            evidence?: components["schemas"]["Evidence"] | null;
         };
         /** ValidationError */
         ValidationError: {
