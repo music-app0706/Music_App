@@ -4,6 +4,11 @@ from app.sources import http
 
 
 @pytest.fixture(autouse=True)
+def fresh_http_client():
+    http.reset()
+
+
+@pytest.fixture(autouse=True)
 def no_rate_limit_when_replaying(record_mode, monkeypatch):
     """Skip rate-limit and retry waits when tests replay recorded responses.
 
