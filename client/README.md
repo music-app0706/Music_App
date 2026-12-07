@@ -33,7 +33,7 @@ npm run lint       # check the code for common mistakes
 ## Where things are
 
 - `src/App.jsx`: the page. Shows the form, then the playlist (or loading / error).
-- `src/components/RequestForm.jsx`: the form (up to 5 artists and the niche slider)
+- `src/components/RequestForm.jsx`: the form (up to 5 artists, the mood box and the niche slider)
 - `src/components/PlaylistView.jsx`: the playlist, plus its loading and error states
 - `src/components/ThemeToggle.jsx`: the light/dark mode button. `index.html` picks
   the starting mode (your saved choice, or else your computer's setting).

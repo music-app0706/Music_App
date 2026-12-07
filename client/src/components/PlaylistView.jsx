@@ -150,6 +150,24 @@ export function PlaylistView({ playlist }) {
         <ExportButtons tracks={tracks} />
       </div>
 
+      {/* Christopher's endpoint says when Gemini couldn't read the mood text. */}
+      {playlist.parse_failed && (
+        <Alert>
+          <AlertTitle>We couldn&apos;t read your request</AlertTitle>
+          <AlertDescription>
+            So this playlist is based only on your artists.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* ...and which parts of the request we can't do yet. */}
+      {playlist.unsupported?.length > 0 && (
+        <Alert>
+          <AlertTitle>We can&apos;t do this yet</AlertTitle>
+          <AlertDescription>{playlist.unsupported.join(', ')}</AlertDescription>
+        </Alert>
+      )}
+
       {playlist.isSample && (
         <Alert>
           <AlertTitle>Sample playlist</AlertTitle>
@@ -187,19 +205,22 @@ function joinNames(names) {
   return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
-// Shown while the playlist is being made. It takes about 30 seconds,
-// so it says so, counts the seconds and shows grey placeholder rows.
+// Shown while the playlist is being made. It can take up to 30 seconds
+// (less for artists it has seen before), so it says so, counts the seconds
+// and shows grey placeholder rows.
 export function PlaylistLoading({ artists = [] }) {
   const seconds = useSecondsSince()
+  const message = artists.length
+    ? `Finding artists similar to ${joinNames(artists)}…`
+    : 'Reading your request and finding artists…'
 
   return (
     <section className="flex flex-col gap-4" aria-busy="true">
       <div className="flex flex-col gap-1" role="status">
-        <p className="font-medium">
-          Finding artists similar to {joinNames(artists)}…
-        </p>
+        <p className="font-medium">{message}</p>
         <p className="text-sm text-muted-foreground">
-          This takes about 30 seconds. <span className="tabular-nums">{seconds}s</span>
+          This can take up to 30 seconds.{' '}
+          <span className="tabular-nums">{seconds}s</span>
         </p>
       </div>
       <div className="divide-y rounded-xl border">
@@ -223,9 +244,10 @@ function errorMessage(error) {
   if (error.name === 'TimeoutError') {
     return 'This took too long. Please try again.'
   }
-  // A 4xx error with a message (like "None of those artists were found")
-  // is about the request, so show the backend's own words.
-  if (error.status >= 400 && error.status < 500 && error.detail) {
+  // When the endpoint explains what went wrong (like "We couldn't find any
+  // of those artists" or "Try again, or name an artist you like"), show
+  // its own words.
+  if (error.detail && error.detail !== 'Not Found') {
     return error.detail
   }
   return 'Something went wrong on our side. Please try again.'
@@ -244,7 +266,8 @@ export function PlaylistError({ error, onRetry }) {
         {import.meta.env.DEV && (
           <p className="font-mono text-xs">
             {error.message}
-            {!aboutTheRequest && '. Is the backend running (docker compose up)?'}
+            {/* No message from the backend usually means it isn't running. */}
+            {!aboutTheRequest && !error.detail && '. Is the backend running (docker compose up)?'}
           </p>
         )}
         {!aboutTheRequest && (
