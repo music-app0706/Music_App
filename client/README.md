@@ -38,7 +38,8 @@ npm run lint       # check the code for common mistakes
   (or loading / error), with 👍/👎 and "Copy link".
 - `src/pages/SharedPlaylistPage.jsx`: a share link's page. The saved playlist,
   read-only.
-- `src/components/RequestForm.jsx`: the form (up to 5 artists, the mood box and the niche slider)
+- `src/components/RequestForm.jsx`: the form (up to 5 artists, the mood box, the niche slider, and under
+  "More ways to share your taste": ListenBrainz username, pasted songs and "New to me")
 - `src/components/PlaylistView.jsx`: the playlist (thumbs, share link, export), plus its loading and error states
 - `src/components/ThemeToggle.jsx`: the light/dark mode button. `index.html` picks
   the starting mode (your saved choice, or else your computer's setting).

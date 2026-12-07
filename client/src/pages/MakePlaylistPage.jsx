@@ -44,7 +44,7 @@ export function MakePlaylistPage() {
       </Card>
 
       <div ref={resultsRef} className="scroll-mt-6">
-        {result.status === 'loading' && <PlaylistLoading artists={result.request.artists} />}
+        {result.status === 'loading' && <PlaylistLoading request={result.request} />}
         {result.status === 'error' && (
           <PlaylistError error={result.error} onRetry={() => makePlaylist(result.request)} />
         )}
