@@ -1,5 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete, select
 
 from app.ai.schemas import ParsedRequest
 from app.api import playlist as playlist_api
@@ -22,9 +23,29 @@ TRACK = Track(
 
 
 @pytest.fixture(autouse=True)
-def has_token(monkeypatch):
-    # CI has no ListenBrainz token, and the endpoint refuses to run without one.
+def has_keys(monkeypatch):
+    # CI has no real keys, and the endpoint refuses to run without them.
     monkeypatch.setattr(settings, "listenbrainz_token", "test-token")
+    monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+
+
+class FakeParser:
+    """Stands in for Gemini: remembers the text and returns `result`."""
+
+    def __init__(self):
+        self.result: ParsedRequest | None = ParsedRequest()
+        self.texts: list[str] = []
+
+    def __call__(self, text: str) -> ParsedRequest | None:
+        self.texts.append(text)
+        return self.result
+
+
+@pytest.fixture(autouse=True)
+def parser(monkeypatch):
+    fake = FakeParser()
+    monkeypatch.setattr(playlist_api, "parse_request", fake)
+    return fake
 
 
 def fake_engine(monkeypatch, tracks):
@@ -39,7 +60,23 @@ def fake_engine(monkeypatch, tracks):
     return calls
 
 
-def test_creates_and_saves_playlist(monkeypatch):
+@pytest.fixture(autouse=True)
+def delete_new_playlists():
+    """Delete playlists a test saved, even when the test fails."""
+    with SessionLocal() as db:
+        before = set(db.scalars(select(SavedPlaylist.id)))
+    yield
+    with SessionLocal() as db:
+        db.execute(delete(SavedPlaylist).where(SavedPlaylist.id.not_in(before)))
+        db.commit()
+
+
+def get_saved(playlist_id: str) -> SavedPlaylist | None:
+    with SessionLocal() as db:
+        return db.get(SavedPlaylist, playlist_id)
+
+
+def test_creates_and_saves_playlist(monkeypatch, parser):
     calls = fake_engine(monkeypatch, [TRACK])
 
     response = client.post(
@@ -50,17 +87,22 @@ def test_creates_and_saves_playlist(monkeypatch):
     body = response.json()
     assert body["id"]
     assert body["tracks"] == [TRACK.model_dump()]
+    assert body["unsupported"] == []
+    assert body["parse_failed"] is False
     # Names are trimmed and passed to the engine as seed artists, with the slider.
     assert calls[0]["parsed"].seed_artists == ["Four Tet", "Burial"]
     assert calls[0]["niche"] == 0.3
+    # No request text, so Gemini isn't called.
+    assert parser.texts == []
 
-    with SessionLocal() as db:
-        saved = db.get(SavedPlaylist, body["id"])
-        assert saved is not None
-        assert saved.tracks == [TRACK.model_dump()]
-        assert saved.request == {"artists": ["Four Tet", "Burial"], "niche": 0.3}
-        db.delete(saved)
-        db.commit()
+    saved = get_saved(body["id"])
+    assert saved is not None
+    assert saved.tracks == [TRACK.model_dump()]
+    assert saved.request == {
+        "artists": ["Four Tet", "Burial"],
+        "request": "",
+        "niche": 0.3,
+    }
 
 
 def test_niche_defaults_to_the_middle(monkeypatch):
@@ -70,9 +112,93 @@ def test_niche_defaults_to_the_middle(monkeypatch):
 
     assert response.status_code == 200
     assert calls[0]["niche"] == 0.5
-    with SessionLocal() as db:
-        db.delete(db.get(SavedPlaylist, response.json()["id"]))
-        db.commit()
+
+
+def test_request_text_is_parsed_and_artists_merged(monkeypatch, parser):
+    calls = fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(
+        seed_artists=["burial", "Four Tet"],
+        mood="rainy night",
+        unsupported=["instrumental only"],
+    )
+
+    response = client.post(
+        "/playlist",
+        json={
+            "artists": ["Burial"],
+            "request": " like Four Tet, for a rainy night, instrumental only ",
+        },
+    )
+
+    assert response.status_code == 200
+    assert parser.texts == ["like Four Tet, for a rainy night, instrumental only"]
+    parsed = calls[0]["parsed"]
+    # Typed artists come first; "burial" from the text is the same artist.
+    assert parsed.seed_artists == ["Burial", "Four Tet"]
+    assert parsed.mood == "rainy night"
+    assert response.json()["unsupported"] == ["instrumental only"]
+
+    saved = get_saved(response.json()["id"])
+    assert saved.parsed_request["mood"] == "rainy night"
+    assert saved.parsed_request["seed_artists"] == ["Burial", "Four Tet"]
+
+
+def test_merged_artists_stop_at_five(monkeypatch, parser):
+    calls = fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(seed_artists=["F", "G"])
+
+    response = client.post(
+        "/playlist",
+        json={"artists": ["A", "B", "C", "D", "E"], "request": "like F and G"},
+    )
+
+    assert response.status_code == 200
+    assert calls[0]["parsed"].seed_artists == ["A", "B", "C", "D", "E"]
+
+
+def test_mood_only_request(monkeypatch, parser):
+    calls = fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(mood="studying", mood_tags=["ambient"])
+
+    response = client.post("/playlist", json={"request": "music for studying"})
+
+    assert response.status_code == 200
+    assert calls[0]["parsed"].seed_artists == []
+    assert calls[0]["parsed"].mood_tags == ["ambient"]
+
+
+def test_mood_only_with_no_tracks_suggests_an_artist(monkeypatch, parser):
+    fake_engine(monkeypatch, [])
+    parser.result = ParsedRequest(mood="studying")
+
+    response = client.post("/playlist", json={"request": "music for studying"})
+
+    assert response.status_code == 422
+    assert "Try naming an artist" in response.json()["detail"]
+
+
+def test_parse_failure_falls_back_to_typed_artists(monkeypatch, parser):
+    calls = fake_engine(monkeypatch, [TRACK])
+    parser.result = None
+
+    response = client.post(
+        "/playlist", json={"artists": ["Burial"], "request": "rainy night"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["parse_failed"] is True
+    assert calls[0]["parsed"].seed_artists == ["Burial"]
+
+
+def test_parse_failure_without_artists_returns_503(monkeypatch, parser):
+    calls = fake_engine(monkeypatch, [TRACK])
+    parser.result = None
+
+    response = client.post("/playlist", json={"request": "rainy night"})
+
+    assert response.status_code == 503
+    assert "name an artist" in response.json()["detail"]
+    assert calls == []
 
 
 def test_no_tracks_returns_422_and_saves_nothing(monkeypatch):
@@ -91,19 +217,23 @@ def test_no_tracks_returns_422_and_saves_nothing(monkeypatch):
 @pytest.mark.parametrize(
     "body",
     [
+        {},
         {"artists": []},
+        {"artists": [], "request": "   "},
         {"artists": ["   "]},
         {"artists": ["a", "b", "c", "d", "e", "f"]},
         {"artists": ["Burial"], "niche": 2},
+        {"request": "x" * 301},
     ],
 )
-def test_rejects_bad_input(monkeypatch, body):
+def test_rejects_bad_input(monkeypatch, parser, body):
     calls = fake_engine(monkeypatch, [TRACK])
 
     response = client.post("/playlist", json=body)
 
     assert response.status_code == 422
     assert calls == []
+    assert parser.texts == []
 
 
 def test_missing_token_fails_loudly(monkeypatch):
@@ -114,3 +244,23 @@ def test_missing_token_fails_loudly(monkeypatch):
 
     assert response.status_code == 503
     assert calls == []
+
+
+def test_missing_gemini_key_fails_loudly_for_request_text(monkeypatch, parser):
+    calls = fake_engine(monkeypatch, [TRACK])
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+
+    response = client.post("/playlist", json={"request": "rainy night"})
+
+    assert response.status_code == 503
+    assert calls == []
+    assert parser.texts == []
+
+
+def test_artists_only_works_without_gemini_key(monkeypatch):
+    fake_engine(monkeypatch, [TRACK])
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+
+    response = client.post("/playlist", json={"artists": ["Burial"]})
+
+    assert response.status_code == 200
