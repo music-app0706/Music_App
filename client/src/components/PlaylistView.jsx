@@ -205,7 +205,7 @@ function joinNames(names) {
   return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
-// Shown while the playlist is being made. It can take up to 30 seconds
+// Shown while the playlist is being made. It usually takes under 30 seconds
 // (less for artists it has seen before), so it says so, counts the seconds
 // and shows grey placeholder rows.
 export function PlaylistLoading({ artists = [] }) {
@@ -219,7 +219,7 @@ export function PlaylistLoading({ artists = [] }) {
       <div className="flex flex-col gap-1" role="status">
         <p className="font-medium">{message}</p>
         <p className="text-sm text-muted-foreground">
-          This can take up to 30 seconds.{' '}
+          This usually takes under 30 seconds.{' '}
           <span className="tabular-nums">{seconds}s</span>
         </p>
       </div>
