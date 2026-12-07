@@ -46,6 +46,16 @@ def test_song_uses_its_own_genre_tags():
     assert g.song_genres(song, {"ambient"}) == {"dubstep"}
 
 
+def test_song_ignores_stray_votes_too():
+    song = {
+        "tags": [
+            {"tag": "dubstep", "count": 4, "genre_mbid": "a"},
+            {"tag": "ambient techno", "count": 1, "genre_mbid": "b"},
+        ]
+    }
+    assert g.song_genres(song, {"ambient"}) == {"dubstep"}
+
+
 def test_untagged_song_uses_its_artists_genres():
     assert g.song_genres({"tags": None}, {"ambient"}) == {"ambient"}
     assert g.song_genres({}, {"ambient"}) == {"ambient"}

@@ -3,6 +3,8 @@
 seed names -> MBIDs -> similar artists -> genre filters -> sort by the niche slider -> 2 songs each
 """
 
+from collections.abc import Callable
+
 import httpx
 
 from app.ai.schemas import ParsedRequest
@@ -114,7 +116,11 @@ def to_track(rec: dict, artist_mbid: str, reason: str) -> Track:
     )
 
 
-def pick_tracks(ordered: list[str], candidates: dict[str, dict], keep=None) -> list[Track]:
+def pick_tracks(
+    ordered: list[str],
+    candidates: dict[str, dict],
+    keep: Callable[[dict, str], bool] | None = None,
+) -> list[Track]:
     """Up to 2 new songs per artist, in order, until the playlist is full.
     keep(song, artist_mbid) can turn a song down, like one in the wrong genre."""
     tracks = []

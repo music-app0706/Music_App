@@ -29,9 +29,14 @@ def main_genres(votes: dict[str, int]) -> set[str]:
 
 
 def song_genres(recording: dict, artist_genres: set[str]) -> set[str]:
-    """The song's own genre tags, or its artist's genres when it has none."""
-    own = {tag["tag"] for tag in recording.get("tags") or [] if tag.get("genre_mbid")}
-    return own or artist_genres
+    """The song's main genres (the same rule as artists), or its artist's
+    genres when it has no genre tags."""
+    votes = {
+        tag["tag"]: tag.get("count", 1)
+        for tag in recording.get("tags") or []
+        if tag.get("genre_mbid")
+    }
+    return main_genres(votes) or artist_genres
 
 
 def allowed(genres: set[str], wanted: list[str], excluded: list[str]) -> bool:
