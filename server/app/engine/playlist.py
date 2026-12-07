@@ -1,6 +1,7 @@
-"""Engine v1: build a playlist from the artists the user named.
+"""Engine v1: build a playlist from the artists or genres the user named.
 
 seed names -> MBIDs -> similar artists -> genre filters -> sort by the niche slider -> 2 songs each
+genres only -> songs tagged with them -> their artists -> the same steps from genre filters on
 """
 
 from collections.abc import Callable
@@ -12,11 +13,13 @@ from app.engine.genres import allowed, main_genres, matches_any, song_genres
 from app.engine.resolve import resolve_artist
 from app.engine.schemas import Playlist, Track
 from app.sources.listenbrainz import (
-    TAGS_PER_CALL,
+    METADATA_PER_CALL,
     artist_popularity,
     artist_tags,
     artist_top_recordings,
+    recording_artists,
     similar_artists,
+    tag_radio,
 )
 
 SIMILAR_PER_SEED = 50
@@ -38,8 +41,8 @@ def resolve_seeds(names: list[str]) -> dict[str, str]:
 
 
 def find_candidates(seeds: dict[str, str]) -> dict[str, dict]:
-    """Map each candidate artist's MBID to the seed that found it and how
-    close a match it is. Rank 0 is that seed's closest match.
+    """Map each candidate artist's MBID to how close a match it is and the
+    reason shown under its songs. Rank 0 is a seed's closest match.
     """
     seed_mbids = set(seeds.values())
     candidates = {}
@@ -55,8 +58,36 @@ def find_candidates(seeds: dict[str, str]) -> dict[str, dict]:
                 continue
             # Keep the seed it matches best. On a tie, the first seed keeps it
             if mbid not in candidates or rank < candidates[mbid]["rank"]:
-                candidates[mbid] = {"seed": seed_name, "rank": rank}
+                candidates[mbid] = {"rank": rank, "reason": f"Similar to {seed_name}"}
     return candidates
+
+
+def find_tag_candidates(tags: list[str]) -> dict[str, dict]:
+    """Candidates for a request with genres but no artists: the artists behind
+    songs tagged with any of those genres. Songs with the most genre votes go
+    first, and each artist ranks by their first song. Rank 0 is the strongest.
+
+    Ranks are spread over 0 to SIMILAR_PER_SEED, like one seed's list, so
+    closeness counts as much in order_candidates as it does for seeds.
+    """
+    try:
+        songs = tag_radio(tags)
+    except httpx.HTTPError:
+        return {}
+    songs = sorted(songs, key=lambda song: song.get("tag_count", 0), reverse=True)
+    song_mbids = [song["recording_mbid"] for song in songs if song.get("recording_mbid")]
+    artist_of = {}
+    for start in range(0, len(song_mbids), METADATA_PER_CALL):
+        try:
+            artist_of |= recording_artists(song_mbids[start:start + METADATA_PER_CALL])
+        except httpx.HTTPError:
+            continue
+    reason = "Tagged " + " or ".join(tags)
+    artists = list(dict.fromkeys(artist_of[mbid] for mbid in song_mbids if mbid in artist_of))
+    return {
+        mbid: {"rank": position * SIMILAR_PER_SEED / len(artists), "reason": reason}
+        for position, mbid in enumerate(artists)
+    }
 
 
 def get_popularity(mbids: list[str]) -> dict[str, int]:
@@ -69,12 +100,12 @@ def get_popularity(mbids: list[str]) -> dict[str, int]:
 
 
 def get_genres(mbids: list[str]) -> dict[str, set[str]]:
-    """Each artist's main genres, TAGS_PER_CALL artists per call. A failed
+    """Each artist's main genres, METADATA_PER_CALL artists per call. A failed
     call only loses the genres of the artists in it."""
     genres = {}
-    for start in range(0, len(mbids), TAGS_PER_CALL):
+    for start in range(0, len(mbids), METADATA_PER_CALL):
         try:
-            votes = artist_tags(mbids[start:start + TAGS_PER_CALL])
+            votes = artist_tags(mbids[start:start + METADATA_PER_CALL])
         except httpx.HTTPError:
             continue
         for mbid, artist_votes in votes.items():
@@ -136,7 +167,7 @@ def pick_tracks(
             and rec["recording_mbid"] not in seen
             and (keep is None or keep(rec, mbid))
         ]
-        reason = f"Similar to {candidates[mbid]['seed']}"
+        reason = candidates[mbid]["reason"]
         for rec in new[:TRACKS_PER_ARTIST]:
             seen.add(rec["recording_mbid"])
             tracks.append(to_track(rec, mbid, reason))
@@ -152,26 +183,38 @@ def build_playlist(request: ParsedRequest, niche: float = 1.0) -> Playlist:
     1 is least popular first. Genres the user named (tags) or ruled out
     (exclude_tags) filter artists and songs. Genres that fit the mood
     (mood_tags) only move matching artists forward.
+
+    Without seed artists, the named genres find the artists instead, or the
+    mood's genres if none were named. Every song then has to be in one of them.
     """
-    seeds = resolve_seeds(request.seed_artists)
-    if not seeds:
-        return Playlist(tracks=[], why_empty="no_seeds")
-    candidates = find_candidates(seeds)
-    if not candidates:
-        return Playlist(tracks=[], why_empty="no_similar")
+    if request.seed_artists:
+        seeds = resolve_seeds(request.seed_artists)
+        if not seeds:
+            return Playlist(tracks=[], why_empty="no_seeds")
+        candidates = find_candidates(seeds)
+        if not candidates:
+            return Playlist(tracks=[], why_empty="no_similar")
+        wanted = request.tags
+    else:
+        wanted = request.tags or request.mood_tags
+        if not wanted:
+            return Playlist(tracks=[], why_empty="no_seeds")
+        candidates = find_tag_candidates(wanted)
+        if not candidates:
+            return Playlist(tracks=[], why_empty="no_genre_match")
 
     genres = {}
-    if request.tags or request.exclude_tags or request.mood_tags:
+    if wanted or request.exclude_tags or request.mood_tags:
         genres = get_genres(list(candidates))
-    filtering = bool(request.tags or request.exclude_tags)
+    filtering = bool(wanted or request.exclude_tags)
 
     def fits_genres(song: dict, mbid: str) -> bool:
-        return allowed(song_genres(song, genres.get(mbid, set())), request.tags, request.exclude_tags)
+        return allowed(song_genres(song, genres.get(mbid, set())), wanted, request.exclude_tags)
 
     if filtering:
         candidates = {
             mbid: info for mbid, info in candidates.items()
-            if allowed(genres.get(mbid, set()), request.tags, request.exclude_tags)
+            if allowed(genres.get(mbid, set()), wanted, request.exclude_tags)
         }
     popularity = get_popularity(list(candidates))
     ordered = mood_first(order_candidates(candidates, popularity, niche), genres, request.mood_tags)

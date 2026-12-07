@@ -64,3 +64,43 @@ def test_artist_without_tags_has_no_genres(api):
 def test_no_artists_means_no_call(api):
     assert listenbrainz.artist_tags([]) == {}
     assert api.sent == []
+
+
+def test_tag_radio_asks_for_any_of_the_tags(api):
+    listenbrainz.tag_radio(["shoegaze", "dream pop"])
+    assert api.sent[0]["params"] == {
+        "tag": ["shoegaze", "dream pop"],
+        "operator": "or",
+        "pop_begin": 0,
+        "pop_end": 100,
+        "count": listenbrainz.RADIO_SONGS,
+    }
+
+
+def test_tag_radio_returns_its_songs(api):
+    api.answer = [{"recording_mbid": "r1", "tag_count": 9}]
+    assert listenbrainz.tag_radio(["shoegaze"]) == [{"recording_mbid": "r1", "tag_count": 9}]
+
+
+def test_tag_radio_without_tags_makes_no_call(api):
+    assert listenbrainz.tag_radio([]) == []
+    assert api.sent == []
+
+
+def test_recording_artists_takes_the_first_credited_artist(api):
+    api.answer = {
+        "r1": {"artist": {"artists": [{"artist_mbid": "budd"}, {"artist_mbid": "eno"}]}},
+        "r2": {"artist": {}},
+    }
+    assert listenbrainz.recording_artists(["r1", "r2"]) == {"r1": "budd"}
+
+
+def test_recording_artists_asks_for_every_song_in_one_call(api):
+    listenbrainz.recording_artists(["r1", "r2"])
+    assert len(api.sent) == 1
+    assert api.sent[0]["params"] == {"recording_mbids": "r1,r2", "inc": "artist"}
+
+
+def test_no_songs_means_no_call(api):
+    assert listenbrainz.recording_artists([]) == {}
+    assert api.sent == []
