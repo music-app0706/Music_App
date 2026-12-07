@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     # so it works when you run the API yourself and the database in Docker.
     # Inside Docker, docker-compose.yml sets DATABASE_URL to point at "db".
     database_url: str = "postgresql+psycopg://music:music@localhost:5432/music_app"
+    # How many playlists one IP can make per hour (see app/api/rate_limit.py).
+    # 0 turns the limit off.
+    playlists_per_hour: int = 20
 
 
 settings = Settings()
