@@ -134,13 +134,20 @@ def test_answer_that_is_not_json_is_retried(network):
 
 def test_gives_up_when_the_answer_is_never_json(network):
     network.broken = http.MAX_RETRIES + 1
-    with pytest.raises(httpx.HTTPError):
+    with pytest.raises(httpx.DecodingError):
         http.get(LB)
     assert len(network.calls) == http.MAX_RETRIES + 1
 
 
+def test_giving_up_is_logged(network, caplog):
+    network.broken = http.MAX_RETRIES + 1
+    with pytest.raises(httpx.DecodingError):
+        http.get(LB)
+    assert "Giving up on" in caplog.text
+
+
 def test_answers_that_are_not_json_are_not_cached(network):
     network.broken = http.MAX_RETRIES + 1
-    with pytest.raises(httpx.HTTPError):
+    with pytest.raises(httpx.DecodingError):
         http.get(LB)
     assert http.get(LB) == {"call": http.MAX_RETRIES + 2}
