@@ -1,9 +1,12 @@
 import json
+import logging
 import threading
 import time
 from urllib.parse import urlsplit
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 USER_AGENT = "MusicApp/0.1 (https://github.com/music-app0706/Music_App)"
 
@@ -82,7 +85,14 @@ def _request(method: str, url: str, params: dict | None = None, body: dict | Non
             continue
 
         response.raise_for_status()
-        answer = None if response.status_code == 204 else response.json()
+        try:
+            answer = None if response.status_code == 204 else response.json()
+        except ValueError as e:
+            if attempt < MAX_RETRIES:
+                time.sleep(RETRY_BACKOFF * 2 ** attempt)
+                continue
+            logger.warning("Giving up on %s: the answer was not JSON", url)
+            raise httpx.DecodingError(f"Answer was not JSON: {url}", request=response.request) from e
         _save(key, answer)
         return answer
 
