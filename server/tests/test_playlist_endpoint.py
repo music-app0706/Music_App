@@ -7,7 +7,7 @@ from app.api import playlist as playlist_api
 from app.api.rate_limit import playlist_limiter
 from app.config import settings
 from app.db import SessionLocal
-from app.engine.schemas import Playlist, Track
+from app.engine.schemas import Evidence, Playlist, Track
 from app.main import app
 from app.models import SavedPlaylist
 
@@ -476,3 +476,24 @@ def test_gemini_sees_the_typed_artists(monkeypatch, parser):
 
     assert parser.texts == ["something to dance to"]
     assert parser.artists == [["Fela Kuti"]]
+
+
+def test_reason_is_explained_from_the_evidence(monkeypatch, parser):
+    explained = TRACK.model_copy(
+        update={
+            "evidence": Evidence(
+                similar_to="Four Tet", match_rank=2, listeners=6270, mood_match=True
+            )
+        }
+    )
+    fake_engine(monkeypatch, [explained])
+    parser.result = ParsedRequest(seed_artists=["Four Tet"], mood="late night")
+
+    response = post_playlist({"request": "Four Tet for late night"})
+
+    expected = (
+        "Similar to Four Tet (its 2nd closest match) · fits “late night”"
+        " · 6,270 listeners"
+    )
+    assert response.json()["tracks"][0]["reason"] == expected
+    assert get_saved(response.json()["id"]).tracks[0]["reason"] == expected
