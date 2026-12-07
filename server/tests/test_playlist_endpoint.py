@@ -31,8 +31,8 @@ def fake_engine(monkeypatch, tracks):
     """Replace the engine where the endpoint uses it, and remember its input."""
     calls = []
 
-    def fake_build_playlist(parsed: ParsedRequest) -> Playlist:
-        calls.append(parsed)
+    def fake_build_playlist(parsed: ParsedRequest, niche: float) -> Playlist:
+        calls.append({"parsed": parsed, "niche": niche})
         return Playlist(tracks=tracks)
 
     monkeypatch.setattr(playlist_api, "build_playlist", fake_build_playlist)
@@ -50,8 +50,9 @@ def test_creates_and_saves_playlist(monkeypatch):
     body = response.json()
     assert body["id"]
     assert body["tracks"] == [TRACK.model_dump()]
-    # Names are trimmed and passed to the engine as seed artists.
-    assert calls[0].seed_artists == ["Four Tet", "Burial"]
+    # Names are trimmed and passed to the engine as seed artists, with the slider.
+    assert calls[0]["parsed"].seed_artists == ["Four Tet", "Burial"]
+    assert calls[0]["niche"] == 0.3
 
     with SessionLocal() as db:
         saved = db.get(SavedPlaylist, body["id"])
@@ -59,6 +60,18 @@ def test_creates_and_saves_playlist(monkeypatch):
         assert saved.tracks == [TRACK.model_dump()]
         assert saved.request == {"artists": ["Four Tet", "Burial"], "niche": 0.3}
         db.delete(saved)
+        db.commit()
+
+
+def test_niche_defaults_to_the_middle(monkeypatch):
+    calls = fake_engine(monkeypatch, [TRACK])
+
+    response = client.post("/playlist", json={"artists": ["Burial"]})
+
+    assert response.status_code == 200
+    assert calls[0]["niche"] == 0.5
+    with SessionLocal() as db:
+        db.delete(db.get(SavedPlaylist, response.json()["id"]))
         db.commit()
 
 

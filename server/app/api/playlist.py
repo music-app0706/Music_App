@@ -24,7 +24,7 @@ ArtistName = Annotated[
 
 class PlaylistRequest(BaseModel):
     artists: list[ArtistName] = Field(min_length=1, max_length=5)
-    # Saved with the playlist; engine v1 doesn't use it yet.
+    # The "How niche?" slider: 0 is closest matches first, 1 is least popular first.
     niche: float = Field(default=0.5, ge=0, le=1)
 
 
@@ -47,7 +47,7 @@ def create_playlist(
         raise HTTPException(503, "The server is missing its ListenBrainz token.")
 
     parsed = ParsedRequest(seed_artists=body.artists)
-    playlist = build_playlist(parsed)
+    playlist = build_playlist(parsed, niche=body.niche)
 
     if not playlist.tracks:
         raise HTTPException(
