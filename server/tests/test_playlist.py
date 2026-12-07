@@ -15,6 +15,12 @@ SIMILAR = {
 
 POPULARITY = {"famous": 500_000, "rare": 2_000, "mid": 40_000}
 
+TAGS = {
+    "famous": {"pop": 10, "rock": 6},
+    "rare": {"post-rock": 5, "ambient": 4},
+    "mid": {"country": 8, "pop": 1},
+}
+
 
 def fake_resolve_artist(name):
     return SEEDS.get(name)
@@ -35,16 +41,25 @@ def fake_artist_top_recordings(mbid):
     ]
 
 
+def fake_artist_tags(mbids):
+    return {mbid: TAGS.get(mbid, {}) for mbid in mbids}
+
+
 @pytest.fixture
 def fake_sources(monkeypatch):
     monkeypatch.setattr(playlist, "resolve_artist", fake_resolve_artist)
     monkeypatch.setattr(playlist, "similar_artists", fake_similar_artists)
     monkeypatch.setattr(playlist, "artist_popularity", fake_artist_popularity)
     monkeypatch.setattr(playlist, "artist_top_recordings", fake_artist_top_recordings)
+    monkeypatch.setattr(playlist, "artist_tags", fake_artist_tags)
 
 
-def build(names, **options):
-    return playlist.build_playlist(ParsedRequest(seed_artists=names), **options)
+def build(names, niche=1.0, **request):
+    return playlist.build_playlist(ParsedRequest(seed_artists=names, **request), niche=niche)
+
+
+def artists(result):
+    return {track.artist_mbid for track in result.tracks}
 
 
 def test_at_most_two_tracks_per_artist(fake_sources):
@@ -109,3 +124,89 @@ def test_skips_a_seed_when_listenbrainz_fails(fake_sources, monkeypatch):
 def test_no_seeds_found_gives_empty_playlist(fake_sources):
     result = build(["Nobody"])
     assert result.tracks == []
+    assert result.why_empty == "no_seeds"
+
+
+def test_nothing_similar_says_why(fake_sources, monkeypatch):
+    monkeypatch.setattr(playlist, "similar_artists", lambda mbid: [])
+    result = build(["Seed One"])
+    assert result.tracks == []
+    assert result.why_empty == "no_similar"
+
+
+def test_full_playlist_has_no_why_empty(fake_sources):
+    assert build(["Seed One", "Seed Two"]).why_empty is None
+
+
+def test_wanted_genre_keeps_only_matching_artists(fake_sources):
+    # rock matches famous (rock) and rare (post-rock), not mid (country)
+    result = build(["Seed One", "Seed Two"], tags=["rock"])
+    assert artists(result) == {"famous", "rare"}
+
+
+def test_excluded_genre_drops_artists(fake_sources):
+    result = build(["Seed One", "Seed Two"], exclude_tags=["country"])
+    assert artists(result) == {"famous", "rare"}
+
+
+def test_a_stray_vote_does_not_exclude_an_artist(fake_sources):
+    # mid has 1 pop vote against 8 for country, so "no pop" keeps it
+    result = build(["Seed One", "Seed Two"], exclude_tags=["pop"])
+    assert artists(result) == {"rare", "mid"}
+
+
+def test_song_in_an_excluded_genre_is_skipped(fake_sources, monkeypatch):
+    def tagged(mbid):
+        return [
+            {"recording_mbid": f"{mbid}-country", "recording_name": "Country", "tags": [{"tag": "country", "genre_mbid": "c"}]},
+            {"recording_mbid": f"{mbid}-other", "recording_name": "Other"},
+        ]
+    monkeypatch.setattr(playlist, "artist_top_recordings", tagged)
+    result = build(["Seed One", "Seed Two"], exclude_tags=["country"])
+    assert {track.recording_mbid for track in result.tracks} == {"rare-other", "famous-other"}
+
+
+def test_mood_genres_go_first_without_dropping_anyone(fake_sources):
+    result = build(["Seed One", "Seed Two"], mood_tags=["country"])
+    order = [track.artist_mbid for track in result.tracks]
+    assert order == ["mid", "mid", "rare", "rare", "famous", "famous"]
+
+
+def test_nothing_in_the_genre_says_why(fake_sources):
+    result = build(["Seed One", "Seed Two"], tags=["black metal"])
+    assert result.tracks == []
+    assert result.why_empty == "no_genre_match"
+
+
+def test_genres_are_asked_for_in_batches(fake_sources, monkeypatch):
+    calls = []
+
+    def counting(mbids):
+        calls.append(len(mbids))
+        return fake_artist_tags(mbids)
+    monkeypatch.setattr(playlist, "artist_tags", counting)
+    monkeypatch.setattr(playlist, "TAGS_PER_CALL", 2)
+    build(["Seed One", "Seed Two"], tags=["rock"])
+    assert calls == [2, 1]
+
+
+def test_a_failed_genre_call_only_loses_its_artists(fake_sources, monkeypatch):
+    def flaky(mbids):
+        if "famous" in mbids:
+            raise httpx.HTTPError("502")
+        return fake_artist_tags(mbids)
+    monkeypatch.setattr(playlist, "artist_tags", flaky)
+    monkeypatch.setattr(playlist, "TAGS_PER_CALL", 1)
+    result = build(["Seed One", "Seed Two"], tags=["rock"])
+    assert artists(result) == {"rare"}
+
+
+def test_no_genre_calls_without_genres_in_the_request(fake_sources, monkeypatch):
+    calls = []
+
+    def counting(mbids):
+        calls.append(mbids)
+        return {}
+    monkeypatch.setattr(playlist, "artist_tags", counting)
+    build(["Seed One", "Seed Two"])
+    assert calls == []

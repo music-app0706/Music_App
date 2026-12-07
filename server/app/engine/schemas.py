@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel
 
 class Track(BaseModel):
@@ -12,5 +14,7 @@ class Track(BaseModel):
 
 class Playlist(BaseModel):
     tracks: list[Track]
-
+    # Why tracks is empty: none of the seed artists were found, nothing
+    # similar came back, or the genre filters left nothing
+    why_empty: Literal["no_seeds", "no_similar", "no_genre_match"] | None = None
 

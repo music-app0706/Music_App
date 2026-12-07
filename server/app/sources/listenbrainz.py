@@ -5,6 +5,8 @@ from urllib.parse import quote
 BASE = "https://api.listenbrainz.org/1"
 LABS_BASE = "https://labs.api.listenbrainz.org"
 SIMILAR_ALGORITHM = "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30"
+# Asking for 100 artists in one call fails with a 502
+TAGS_PER_CALL = 50
 
 def _auth() -> dict:
     token = settings.listenbrainz_token
@@ -38,3 +40,18 @@ def artist_top_recordings(mbid: str) -> list[dict]:
     if not data:
         return []
     return data
+
+def artist_tags(mbids: list[str]) -> dict[str, dict[str, int]]:
+    if not mbids:
+        return {}
+    data = get(f"{BASE}/metadata/artist/", {"artist_mbids": ",".join(mbids), "inc": "tag"}, headers=_auth())
+    if not data:
+        return {}
+    return {
+        artist["artist_mbid"]: {
+            tag["tag"]: tag["count"]
+            for tag in (artist.get("tag") or {}).get("artist") or []
+            if tag.get("genre_mbid")
+        }
+        for artist in data
+    }
