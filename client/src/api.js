@@ -26,6 +26,8 @@ async function request(path, options = {}) {
     }
     throw error
   }
+  // 204 means "done, nothing to send back" (like taking back a rating).
+  if (response.status === 204) return null
   return response.json()
 }
 
@@ -60,4 +62,23 @@ export async function createPlaylist(body) {
     }
     throw error
   }
+}
+
+// Loads a saved playlist by its share code, for share links (/p/<code>).
+export function getPlaylist(playlistId) {
+  return apiGet(`/playlists/${encodeURIComponent(playlistId)}`)
+}
+
+// Saves a thumbs up (true) or down (false) on one song.
+// null takes the thumbs back.
+export function rateTrack(playlistId, recordingMbid, thumbsUp) {
+  const path = `/playlists/${encodeURIComponent(playlistId)}/ratings/${recordingMbid}`
+  if (thumbsUp === null) {
+    return request(path, { method: 'DELETE' })
+  }
+  return request(path, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ thumbs_up: thumbsUp }),
+  })
 }
