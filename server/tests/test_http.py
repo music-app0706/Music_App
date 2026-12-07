@@ -11,11 +11,15 @@ class FakeNetwork:
     def __init__(self):
         self.calls = []
         self.statuses = []
+        self.broken = 0
         self.sleeps = []
 
     def request(self, method, url, params=None, json=None, headers=None, timeout=None):
         self.calls.append({"method": method, "url": url, "params": params, "json": json, "headers": headers})
         status = self.statuses.pop(0) if self.statuses else 200
+        if self.broken:
+            self.broken -= 1
+            return httpx.Response(status, text="<html>oops</html>", request=httpx.Request(method, url))
         return httpx.Response(status, json={"call": len(self.calls)}, request=httpx.Request(method, url))
 
 
@@ -120,3 +124,23 @@ def test_gives_up_after_max_retries(network):
     with pytest.raises(httpx.HTTPStatusError):
         http.get(MB, {"query": "Burial"})
     assert len(network.calls) == http.MAX_RETRIES + 1
+
+
+def test_answer_that_is_not_json_is_retried(network):
+    network.broken = 1
+    assert http.get(LB) == {"call": 2}
+    assert len(network.calls) == 2
+
+
+def test_gives_up_when_the_answer_is_never_json(network):
+    network.broken = http.MAX_RETRIES + 1
+    with pytest.raises(httpx.HTTPError):
+        http.get(LB)
+    assert len(network.calls) == http.MAX_RETRIES + 1
+
+
+def test_answers_that_are_not_json_are_not_cached(network):
+    network.broken = http.MAX_RETRIES + 1
+    with pytest.raises(httpx.HTTPError):
+        http.get(LB)
+    assert http.get(LB) == {"call": http.MAX_RETRIES + 2}

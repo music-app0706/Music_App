@@ -82,7 +82,13 @@ def _request(method: str, url: str, params: dict | None = None, body: dict | Non
             continue
 
         response.raise_for_status()
-        answer = None if response.status_code == 204 else response.json()
+        try:
+            answer = None if response.status_code == 204 else response.json()
+        except ValueError:
+            if attempt < MAX_RETRIES:
+                time.sleep(RETRY_BACKOFF * 2 ** attempt)
+                continue
+            raise httpx.DecodingError(f"Answer was not JSON: {url}", request=response.request)
         _save(key, answer)
         return answer
 
