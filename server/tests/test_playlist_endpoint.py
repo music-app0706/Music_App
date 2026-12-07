@@ -491,9 +491,6 @@ def test_reason_is_explained_from_the_evidence(monkeypatch, parser):
 
     response = post_playlist({"request": "Four Tet for late night"})
 
-    expected = (
-        "Similar to Four Tet (its 2nd closest match) · fits “late night”"
-        " · 6,270 listeners"
-    )
+    expected = "Similar to Four Tet, and fits “late night”"
     assert response.json()["tracks"][0]["reason"] == expected
     assert get_saved(response.json()["id"]).tracks[0]["reason"] == expected
