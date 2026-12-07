@@ -41,6 +41,8 @@ npm run lint       # check the code for common mistakes
 - `src/components/RequestForm.jsx`: the form (up to 5 artists, the mood box, the niche slider, and under
   "More ways to share your taste": ListenBrainz username, pasted songs and "New to me")
 - `src/components/PlaylistView.jsx`: the playlist (thumbs, share link, export), plus its loading and error states
+- `src/components/HowItWorks.jsx`: "How SideStream works" for first-time visitors, with
+  example requests to try. `src/lib/onboarding.js` remembers it was seen.
 - `src/components/ThemeToggle.jsx`: the light/dark mode button. `index.html` picks
   the starting mode (your saved choice, or else your computer's setting).
 - `src/lib/export.js`: turns a playlist into a CSV or text file for download

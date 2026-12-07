@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, X } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
@@ -147,10 +147,18 @@ function LabeledSlider({ id, label, low, high, value, onChange, hint }) {
 // to go, plus (under "More ways to share your taste") a ListenBrainz
 // username, pasted songs and the "New to me" slider. Any one of artists,
 // mood text, username or songs is enough.
-export function RequestForm({ onSubmit, busy }) {
-  const [artists, setArtists] = useState([])
+//
+// example fills the form in (artists and mood text), for the "Try an example"
+// buttons. The button then gets focus, so the next step is clear.
+export function RequestForm({ onSubmit, busy, example }) {
+  const [artists, setArtists] = useState(example?.artists ?? [])
   const [draft, setDraft] = useState('')
-  const [text, setText] = useState('')
+  const [text, setText] = useState(example?.request ?? '')
+  const submitRef = useRef(null)
+
+  useEffect(() => {
+    if (example) submitRef.current?.focus()
+  }, [example])
   const [niche, setNiche] = useState(0.5)
   const [showMore, setShowMore] = useState(false)
   const [username, setUsername] = useState('')
@@ -313,7 +321,7 @@ export function RequestForm({ onSubmit, busy }) {
         onChange={setNiche}
       />
 
-      <Button type="submit" size="lg" disabled={!canSubmit}>
+      <Button ref={submitRef} type="submit" size="lg" disabled={!canSubmit}>
         {busy ? 'Making your playlist…' : 'Make my playlist'}
       </Button>
     </form>
