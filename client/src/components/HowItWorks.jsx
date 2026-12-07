@@ -21,7 +21,7 @@ const STEPS = [
 // Requests the engine handles well, to show what's possible. Picking one
 // fills in the form; people still press "Make my playlist" themselves.
 const EXAMPLES = [
-  { label: 'Burial + Four Tet, late night', artists: ['Burial', 'Four Tet'], request: 'late night, nothing too famous' },
+  { label: 'Burial + Four Tet, late night', artists: ['Burial', 'Four Tet'], request: 'late night' },
   { label: 'Shoegaze for a long drive', artists: [], request: 'shoegaze for a long drive' },
   { label: 'Fela Kuti, something to dance to', artists: ['Fela Kuti'], request: 'upbeat, something to dance to' },
 ]
