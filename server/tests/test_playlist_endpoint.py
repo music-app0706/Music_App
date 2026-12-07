@@ -1,5 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete, select
 
 from app.ai.schemas import ParsedRequest
 from app.api import playlist as playlist_api
@@ -59,14 +60,20 @@ def fake_engine(monkeypatch, tracks):
     return calls
 
 
-def saved_row(playlist_id: str) -> SavedPlaylist | None:
-    """Read a saved playlist, then delete it so tests don't pile up rows."""
+@pytest.fixture(autouse=True)
+def delete_new_playlists():
+    """Delete playlists a test saved, even when the test fails."""
     with SessionLocal() as db:
-        saved = db.get(SavedPlaylist, playlist_id)
-        if saved is not None:
-            db.delete(saved)
-            db.commit()
-        return saved
+        before = set(db.scalars(select(SavedPlaylist.id)))
+    yield
+    with SessionLocal() as db:
+        db.execute(delete(SavedPlaylist).where(SavedPlaylist.id.not_in(before)))
+        db.commit()
+
+
+def get_saved(playlist_id: str) -> SavedPlaylist | None:
+    with SessionLocal() as db:
+        return db.get(SavedPlaylist, playlist_id)
 
 
 def test_creates_and_saves_playlist(monkeypatch, parser):
@@ -88,7 +95,7 @@ def test_creates_and_saves_playlist(monkeypatch, parser):
     # No request text, so Gemini isn't called.
     assert parser.texts == []
 
-    saved = saved_row(body["id"])
+    saved = get_saved(body["id"])
     assert saved is not None
     assert saved.tracks == [TRACK.model_dump()]
     assert saved.request == {
@@ -105,7 +112,6 @@ def test_niche_defaults_to_the_middle(monkeypatch):
 
     assert response.status_code == 200
     assert calls[0]["niche"] == 0.5
-    saved_row(response.json()["id"])
 
 
 def test_request_text_is_parsed_and_artists_merged(monkeypatch, parser):
@@ -132,7 +138,7 @@ def test_request_text_is_parsed_and_artists_merged(monkeypatch, parser):
     assert parsed.mood == "rainy night"
     assert response.json()["unsupported"] == ["instrumental only"]
 
-    saved = saved_row(response.json()["id"])
+    saved = get_saved(response.json()["id"])
     assert saved.parsed_request["mood"] == "rainy night"
     assert saved.parsed_request["seed_artists"] == ["Burial", "Four Tet"]
 
@@ -148,7 +154,6 @@ def test_merged_artists_stop_at_five(monkeypatch, parser):
 
     assert response.status_code == 200
     assert calls[0]["parsed"].seed_artists == ["A", "B", "C", "D", "E"]
-    saved_row(response.json()["id"])
 
 
 def test_mood_only_request(monkeypatch, parser):
@@ -160,7 +165,6 @@ def test_mood_only_request(monkeypatch, parser):
     assert response.status_code == 200
     assert calls[0]["parsed"].seed_artists == []
     assert calls[0]["parsed"].mood_tags == ["ambient"]
-    saved_row(response.json()["id"])
 
 
 def test_mood_only_with_no_tracks_suggests_an_artist(monkeypatch, parser):
@@ -184,7 +188,6 @@ def test_parse_failure_falls_back_to_typed_artists(monkeypatch, parser):
     assert response.status_code == 200
     assert response.json()["parse_failed"] is True
     assert calls[0]["parsed"].seed_artists == ["Burial"]
-    saved_row(response.json()["id"])
 
 
 def test_parse_failure_without_artists_returns_503(monkeypatch, parser):
@@ -261,4 +264,3 @@ def test_artists_only_works_without_gemini_key(monkeypatch):
     response = client.post("/playlist", json={"artists": ["Burial"]})
 
     assert response.status_code == 200
-    saved_row(response.json()["id"])
