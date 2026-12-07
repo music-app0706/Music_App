@@ -11,7 +11,7 @@ import httpx
 from app.ai.schemas import ParsedRequest
 from app.engine.genres import allowed, main_genres, matches_any, song_genres
 from app.engine.resolve import resolve_artist
-from app.engine.schemas import Playlist, Track
+from app.engine.schemas import Evidence, Playlist, Track
 from app.sources.listenbrainz import (
     METADATA_PER_CALL,
     artist_popularity,
@@ -41,8 +41,9 @@ def resolve_seeds(names: list[str]) -> dict[str, str]:
 
 
 def find_candidates(seeds: dict[str, str]) -> dict[str, dict]:
-    """Map each candidate artist's MBID to how close a match it is and the
-    reason shown under its songs. Rank 0 is a seed's closest match.
+    """Map each candidate artist's MBID to the seed that found it, how close
+    a match it is, and the reason shown under its songs. Rank 0 is that
+    seed's closest match.
     """
     seed_mbids = set(seeds.values())
     candidates = {}
@@ -58,7 +59,7 @@ def find_candidates(seeds: dict[str, str]) -> dict[str, dict]:
                 continue
             # Keep the seed it matches best. On a tie, the first seed keeps it
             if mbid not in candidates or rank < candidates[mbid]["rank"]:
-                candidates[mbid] = {"rank": rank, "reason": f"Similar to {seed_name}"}
+                candidates[mbid] = {"seed": seed_name, "rank": rank, "reason": f"Similar to {seed_name}"}
     return candidates
 
 
@@ -135,7 +136,7 @@ def mood_first(ordered: list[str], genres: dict[str, set[str]], mood_tags: list[
     return sorted(ordered, key=lambda mbid: not matches_any(genres.get(mbid, set()), mood_tags))
 
 
-def to_track(rec: dict, artist_mbid: str, reason: str) -> Track:
+def to_track(rec: dict, artist_mbid: str, reason: str, evidence: Evidence | None = None) -> Track:
     return Track(
         recording_mbid=rec["recording_mbid"],
         recording_name=rec["recording_name"],
@@ -144,6 +145,7 @@ def to_track(rec: dict, artist_mbid: str, reason: str) -> Track:
         release_name=rec.get("release_name"),
         caa_release_mbid=rec.get("caa_release_mbid"),
         reason=reason,
+        evidence=evidence,
     )
 
 
@@ -151,9 +153,11 @@ def pick_tracks(
     ordered: list[str],
     candidates: dict[str, dict],
     keep: Callable[[dict, str], bool] | None = None,
+    explain: Callable[[dict, str], Evidence] | None = None,
 ) -> list[Track]:
     """Up to 2 new songs per artist, in order, until the playlist is full.
-    keep(song, artist_mbid) can turn a song down, like one in the wrong genre."""
+    keep(song, artist_mbid) can turn a song down, like one in the wrong genre.
+    explain(song, artist_mbid) gives the facts behind a pick."""
     tracks = []
     seen = set()
     for mbid in ordered:
@@ -170,7 +174,7 @@ def pick_tracks(
         reason = candidates[mbid]["reason"]
         for rec in new[:TRACKS_PER_ARTIST]:
             seen.add(rec["recording_mbid"])
-            tracks.append(to_track(rec, mbid, reason))
+            tracks.append(to_track(rec, mbid, reason, explain(rec, mbid) if explain else None))
         if len(tracks) >= TARGET_TRACKS:
             break
     return tracks[:TARGET_TRACKS]
@@ -195,6 +199,7 @@ def build_playlist(request: ParsedRequest, niche: float = 1.0) -> Playlist:
         if not candidates:
             return Playlist(tracks=[], why_empty="no_similar")
         wanted = request.tags
+        made_from = list(seeds)
     else:
         wanted = request.tags or request.mood_tags
         if not wanted:
@@ -202,6 +207,7 @@ def build_playlist(request: ParsedRequest, niche: float = 1.0) -> Playlist:
         candidates = find_tag_candidates(wanted)
         if not candidates:
             return Playlist(tracks=[], why_empty="no_genre_match")
+        made_from = list(wanted)
 
     genres = {}
     if wanted or request.exclude_tags or request.mood_tags:
@@ -217,8 +223,20 @@ def build_playlist(request: ParsedRequest, niche: float = 1.0) -> Playlist:
             if allowed(genres.get(mbid, set()), wanted, request.exclude_tags)
         }
     popularity = get_popularity(list(candidates))
+
+    def explain(song: dict, mbid: str) -> Evidence:
+        info = candidates[mbid]
+        tagged = song_genres(song, genres.get(mbid, set()))
+        return Evidence(
+            similar_to=info.get("seed"),
+            match_rank=info["rank"] + 1 if "seed" in info else None,
+            listeners=popularity.get(mbid),
+            genres=[genre for genre in wanted if matches_any(tagged, [genre])],
+            mood_match=matches_any(genres.get(mbid, set()), request.mood_tags),
+        )
+
     ordered = mood_first(order_candidates(candidates, popularity, niche), genres, request.mood_tags)
-    tracks = pick_tracks(ordered, candidates, keep=fits_genres if filtering else None)
+    tracks = pick_tracks(ordered, candidates, keep=fits_genres if filtering else None, explain=explain)
     if tracks:
-        return Playlist(tracks=tracks)
+        return Playlist(tracks=tracks, made_from=made_from)
     return Playlist(tracks=[], why_empty="no_genre_match" if filtering else "no_similar")
