@@ -12,6 +12,7 @@ from pydantic import (
 )
 from sqlalchemy.orm import Session
 
+from app.ai.explain import explain
 from app.ai.parser import parse_request
 from app.ai.schemas import ParsedRequest
 from app.api.rate_limit import client_ip, playlist_limiter
@@ -201,6 +202,10 @@ def create_playlist(
         raise HTTPException(
             422, empty_message(playlist.why_empty, bool(parsed.seed_artists))
         )
+
+    # The line under each song, from the facts behind its pick (#55).
+    for track in playlist.tracks:
+        track.reason = explain(track, mood=parsed.mood)
 
     saved = SavedPlaylist(
         tracks=playlist.model_dump()["tracks"],
