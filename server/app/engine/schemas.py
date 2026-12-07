@@ -1,6 +1,16 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+class Evidence(BaseModel):
+    # The facts behind a pick, for the explanation under it (#55)
+    similar_to: str | None = None  # the seed that found it, None for genre-only picks
+    match_rank: int | None = None  # 1 is that seed's closest match, None for genre-only picks
+    listeners: int | None = None  # None when ListenBrainz has no count
+    genres: list[str] = Field(default_factory=list)  # genres from the request the song matched
+    mood_match: bool = False  # fits the mood, so it was moved forward
+
 
 class Track(BaseModel):
     recording_mbid: str
@@ -10,6 +20,7 @@ class Track(BaseModel):
     release_name: str | None = None
     caa_release_mbid: str | None = None
     reason: str
+    evidence: Evidence | None = None
 
 
 class Playlist(BaseModel):
@@ -17,4 +28,7 @@ class Playlist(BaseModel):
     # Why tracks is empty: none of the seed artists were found, nothing
     # similar came back, or the genre filters left nothing
     why_empty: Literal["no_seeds", "no_similar", "no_genre_match"] | None = None
+    # For "Made from": the seed artists that were found, or the genres for a
+    # playlist made without artists
+    made_from: list[str] = Field(default_factory=list)
 
