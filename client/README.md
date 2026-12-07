@@ -32,12 +32,18 @@ npm run lint       # check the code for common mistakes
 
 ## Where things are
 
-- `src/App.jsx`: the page. Shows the form, then the playlist (or loading / error).
+- `src/App.jsx`: picks the page. `/p/<code>` is a shared playlist, anything
+  else is the main page.
+- `src/pages/MakePlaylistPage.jsx`: the main page. The form, then the playlist
+  (or loading / error), with 👍/👎 and "Copy link".
+- `src/pages/SharedPlaylistPage.jsx`: a share link's page. The saved playlist,
+  read-only.
 - `src/components/RequestForm.jsx`: the form (up to 5 artists, the mood box and the niche slider)
-- `src/components/PlaylistView.jsx`: the playlist, plus its loading and error states
+- `src/components/PlaylistView.jsx`: the playlist (thumbs, share link, export), plus its loading and error states
 - `src/components/ThemeToggle.jsx`: the light/dark mode button. `index.html` picks
   the starting mode (your saved choice, or else your computer's setting).
 - `src/lib/export.js`: turns a playlist into a CSV or text file for download
+- `src/lib/format.js`: small helpers that turn data into text (share links, names, error messages)
 - `src/api.js`: talks to the backend
 - `src/sample-playlist.json`: a copy of William's sample playlist
   (`server/tests/data/sample_playlist.json`). While developing, the page shows
