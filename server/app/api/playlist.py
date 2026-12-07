@@ -51,14 +51,39 @@ class PlaylistResponse(BaseModel):
     parse_failed: bool = False
 
 
-def merge_artists(typed: list[str], found: list[str]) -> list[str]:
-    """Typed artists first, then ones found in the text, without repeats."""
+def merge_artists(typed: list[str], found: list[str]) -> tuple[list[str], list[str]]:
+    """Typed artists first, then ones found in the text, without repeats.
+
+    Returns the first MAX_SEEDS, and the ones that didn't fit.
+    """
     merged: dict[str, str] = {}
     for name in typed + found:
         name = name.strip()
         if name:
             merged.setdefault(name.casefold(), name)
-    return list(merged.values())[:MAX_SEEDS]
+    names = list(merged.values())
+    return names[:MAX_SEEDS], names[MAX_SEEDS:]
+
+
+# What to tell the user when the engine finds nothing, by Playlist.why_empty.
+EMPTY_MESSAGES = {
+    "no_seeds": "We couldn't find any of those artists. Check the spelling.",
+    "no_similar": "We couldn't find music similar to those artists. Try another artist.",
+    "no_genre_match": (
+        "Nothing similar to those artists fits the genres you asked for. "
+        "Try fewer genres or different artists."
+    ),
+}
+NO_ARTISTS_MESSAGE = (
+    "We couldn't make a playlist from that yet. Try naming an artist you like."
+)
+FALLBACK_MESSAGE = "We couldn't make a playlist from that. Try different artists."
+
+
+def empty_message(why_empty: str | None, had_artists: bool) -> str:
+    if not had_artists:
+        return NO_ARTISTS_MESSAGE
+    return EMPTY_MESSAGES.get(why_empty, FALLBACK_MESSAGE)
 
 
 # A plain def, not async def: a build waits on the network for several
@@ -92,15 +117,19 @@ def create_playlist(
         else:
             parsed = result
 
-    parsed.seed_artists = merge_artists(body.artists, parsed.seed_artists)
+    parsed.seed_artists, left_out = merge_artists(body.artists, parsed.seed_artists)
+    unsupported = list(parsed.unsupported)
+    if left_out:
+        unsupported.append(
+            f"more than {MAX_SEEDS} artists (left out {', '.join(left_out)})"
+        )
+
     playlist = build_playlist(parsed, niche=body.niche)
 
     if not playlist.tracks:
-        if parsed.seed_artists:
-            detail = "We couldn't find any of those artists. Check the spelling."
-        else:
-            detail = "We couldn't make a playlist from that yet. Try naming an artist you like."
-        raise HTTPException(422, detail)
+        raise HTTPException(
+            422, empty_message(playlist.why_empty, bool(parsed.seed_artists))
+        )
 
     saved = SavedPlaylist(
         tracks=playlist.model_dump()["tracks"],
@@ -113,6 +142,6 @@ def create_playlist(
     return PlaylistResponse(
         id=saved.id,
         tracks=playlist.tracks,
-        unsupported=parsed.unsupported,
+        unsupported=unsupported,
         parse_failed=parse_failed,
     )

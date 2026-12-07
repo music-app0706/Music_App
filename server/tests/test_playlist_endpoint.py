@@ -48,13 +48,13 @@ def parser(monkeypatch):
     return fake
 
 
-def fake_engine(monkeypatch, tracks):
+def fake_engine(monkeypatch, tracks, why_empty=None):
     """Replace the engine where the endpoint uses it, and remember its input."""
     calls = []
 
     def fake_build_playlist(parsed: ParsedRequest, niche: float) -> Playlist:
         calls.append({"parsed": parsed, "niche": niche})
-        return Playlist(tracks=tracks)
+        return Playlist(tracks=tracks, why_empty=why_empty)
 
     monkeypatch.setattr(playlist_api, "build_playlist", fake_build_playlist)
     return calls
@@ -161,6 +161,33 @@ def test_merged_artists_stop_at_five(monkeypatch, parser):
 
     assert response.status_code == 200
     assert calls[0]["parsed"].seed_artists == ["A", "B", "C", "D", "E"]
+    # The user is told which artists didn't fit.
+    assert response.json()["unsupported"] == ["more than 5 artists (left out F, G)"]
+
+
+def test_left_out_artists_come_after_geminis_notes(monkeypatch, parser):
+    fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(seed_artists=["F"], unsupported=["20 songs"])
+
+    response = post_playlist(
+        {"artists": ["A", "B", "C", "D", "E"], "request": "like F, 20 songs"},
+    )
+
+    assert response.json()["unsupported"] == [
+        "20 songs",
+        "more than 5 artists (left out F)",
+    ]
+
+
+def test_nothing_left_out_means_no_note(monkeypatch, parser):
+    fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(seed_artists=["Burial"])
+
+    response = post_playlist(
+        {"artists": ["A", "B", "C", "D", "burial"], "request": "x"}
+    )
+
+    assert response.json()["unsupported"] == []
 
 
 def test_mood_only_request(monkeypatch, parser):
@@ -207,7 +234,7 @@ def test_parse_failure_without_artists_returns_503(monkeypatch, parser):
 
 
 def test_no_tracks_returns_422_and_saves_nothing(monkeypatch):
-    fake_engine(monkeypatch, [])
+    fake_engine(monkeypatch, [], why_empty="no_seeds")
     with SessionLocal() as db:
         before = db.query(SavedPlaylist).count()
 
@@ -217,6 +244,34 @@ def test_no_tracks_returns_422_and_saves_nothing(monkeypatch):
     assert "couldn't find" in response.json()["detail"]
     with SessionLocal() as db:
         assert db.query(SavedPlaylist).count() == before
+
+
+@pytest.mark.parametrize(
+    ("why_empty", "words"),
+    [
+        ("no_seeds", "Check the spelling"),
+        ("no_similar", "couldn't find music similar"),
+        ("no_genre_match", "fits the genres you asked for"),
+        (None, "Try different artists"),
+    ],
+)
+def test_empty_playlist_message_says_why(monkeypatch, why_empty, words):
+    fake_engine(monkeypatch, [], why_empty=why_empty)
+
+    response = post_playlist({"artists": ["Burial"]})
+
+    assert response.status_code == 422
+    assert words in response.json()["detail"]
+
+
+def test_no_artists_at_all_suggests_one_whatever_the_reason(monkeypatch, parser):
+    fake_engine(monkeypatch, [], why_empty="no_seeds")
+    parser.result = ParsedRequest(mood="studying", tags=["ambient"])
+
+    response = post_playlist({"request": "ambient for studying"})
+
+    assert response.status_code == 422
+    assert "Try naming an artist" in response.json()["detail"]
 
 
 @pytest.mark.parametrize(
