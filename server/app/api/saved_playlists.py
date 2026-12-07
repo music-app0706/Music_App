@@ -30,10 +30,10 @@ class SavedPlaylistResponse(BaseModel):
     id: str
     tracks: list[Track]
     created_at: datetime
-    # What the playlist was made from, so a shared page can say so.
-    # artists are the ones the engine used: typed ones plus any Gemini found
-    # in the mood text. request is the mood text as typed.
-    artists: list[str]
+    # What the playlist was made from, so a shared page can say so: the
+    # artists the engine found, or the genres when no artists were named.
+    made_from: list[str]
+    # The mood text as typed.
     request: str
     # Thumbs so far: recording_mbid -> true (up) or false (down).
     # Songs with no rating aren't listed.
@@ -65,14 +65,17 @@ def get_saved_playlist(
     # Older playlists may not have these saved, so fall back to empty.
     request = playlist.request or {}
     parsed = playlist.parsed_request or {}
-    # The artists the engine used (typed + found by Gemini). Playlists saved
-    # before that was stored only have the typed artists.
-    artists = parsed.get("seed_artists") or request.get("artists", [])
+    # Best first: what the engine says it was made from. Playlists saved
+    # before that column existed fall back to the artists sent to the engine,
+    # then to the artists as typed.
+    made_from = (
+        playlist.made_from or parsed.get("seed_artists") or request.get("artists", [])
+    )
     return SavedPlaylistResponse(
         id=playlist.id,
         tracks=playlist.tracks,
         created_at=playlist.created_at,
-        artists=artists,
+        made_from=made_from,
         request=request.get("request", ""),
         ratings={rating.recording_mbid: rating.thumbs_up for rating in ratings},
     )

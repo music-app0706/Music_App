@@ -52,6 +52,11 @@ class SavedPlaylist(Base):
     # couldn't understand it and the user picked mood buttons instead.
     parsed_request: Mapped[dict | None] = mapped_column(JSONB)
 
+    # What the playlist was made from, for "Made from" on shared pages: the
+    # artists the engine found (so no typos), or the genres when no artists
+    # were named. Empty (None) for playlists saved before this was added.
+    made_from: Mapped[list[str] | None] = mapped_column(JSONB)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

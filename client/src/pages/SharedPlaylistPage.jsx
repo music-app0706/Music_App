@@ -16,9 +16,10 @@ function formatDate(isoDate) {
 }
 
 // "Made from Burial and Four Tet · "late night" · Dec 7, 2026"
+// made_from is artists, or genres for a playlist made without artists.
 function MadeFrom({ playlist }) {
   const parts = []
-  if (playlist.artists.length) parts.push(`Made from ${joinNames(playlist.artists)}`)
+  if (playlist.made_from.length) parts.push(`Made from ${joinNames(playlist.made_from)}`)
   if (playlist.request) parts.push(`“${playlist.request}”`)
   parts.push(formatDate(playlist.created_at))
   return <p className="-mt-6 text-muted-foreground">{parts.join(' · ')}</p>
