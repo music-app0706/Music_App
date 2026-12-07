@@ -1,15 +1,61 @@
+import re
 from datetime import date
+from typing import Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from app.engine.genres import GENRES, matches
 
 CURRENT_YEAR = date.today().year
+MAX_UNSUPPORTED = 5
+
+
+def _squash(name: str) -> str:
+    """Spelling without case, spaces or hyphens: "Lo Fi" and "lo-fi" -> "lofi"."""
+    return re.sub(r"[\s-]+", "", name.casefold())
+
+
+_BY_SPELLING = {_squash(genre): genre for genre in GENRES}
+
+
+def known_genre(name: str) -> str | None:
+    """MusicBrainz's name for a genre, or None if the engine can't use it.
+
+    - Spelling differences are fixed: "lofi" -> "lo-fi", "hip-hop" -> "hip hop".
+    - A trailing "music" is dropped when the rest is a genre:
+      "electronic music" -> "electronic". ("christmas music" is a genre itself.)
+    - A word real genres are built from is kept, because the engine matches
+      whole words: "indie" matches "indie rock", "indie pop" and "indie folk".
+    - Anything else ("sad girl") is None. Filtering by it would leave nothing.
+    """
+    name = " ".join(name.casefold().split())
+    if not name or name == "music":
+        return None
+    exact = _BY_SPELLING.get(_squash(name))
+    if exact:
+        return exact
+    if name.endswith(" music"):
+        return known_genre(name.removesuffix(" music"))
+    if any(matches(genre, name) for genre in GENRES):
+        return name
+    return None
+
+
+def _split_known(names: list[str]) -> tuple[list[str], list[str]]:
+    """(MusicBrainz names of the usable genres, the names that weren't usable)."""
+    known, unknown = [], []
+    for name in names:
+        genre = known_genre(name)
+        if genre is None:
+            unknown.append(name.strip())
+        elif genre not in known:
+            known.append(genre)
+    return known, unknown
 
 
 class ParsedRequest(BaseModel):
-    # TODO: validate each tag against the genre list (validator, once William's tag list exists)
     tags: list[str] = Field(default_factory=list, max_length=5)
 
-    # TODO: validate each tag against the genre list (validator, once William's tag list exists)
     exclude_tags: list[str] = Field(default_factory=list, max_length=5)
 
     mood: str | None = Field(default=None, max_length=50)
@@ -23,4 +69,23 @@ class ParsedRequest(BaseModel):
 
     seed_artists: list[str] = Field(default_factory=list, max_length=5)
 
-    unsupported: list[str] = Field(default_factory=list, max_length=5)
+    unsupported: list[str] = Field(default_factory=list, max_length=MAX_UNSUPPORTED)
+
+    @model_validator(mode="after")
+    def only_usable_genres(self) -> Self:
+        """Keep only genres the engine can filter by (see known_genre).
+
+        A genre the user asked for or ruled out that can't be used goes in
+        unsupported, so the page can say it was left out. mood_tags are
+        Gemini's own picks, so unusable ones are dropped quietly.
+        """
+        self.tags, unknown_tags = _split_known(self.tags)
+        self.exclude_tags, unknown_excluded = _split_known(self.exclude_tags)
+        mood_tags, _ = _split_known(self.mood_tags)
+        self.mood_tags = [genre for genre in mood_tags if genre not in self.tags]
+
+        for name in unknown_tags + unknown_excluded:
+            note = f'"{name}" as a genre'
+            if note not in self.unsupported and len(self.unsupported) < MAX_UNSUPPORTED:
+                self.unsupported.append(note)
+        return self
