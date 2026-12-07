@@ -22,6 +22,16 @@ TAGS = {
 }
 
 
+RADIO = [
+    {"recording_mbid": "r-mid", "tag_count": 1},
+    {"recording_mbid": "r-rare", "tag_count": 5},
+    {"recording_mbid": "r-famous", "tag_count": 3},
+    {"recording_mbid": "r-rare-2", "tag_count": 4},
+]
+
+SONG_ARTISTS = {"r-mid": "mid", "r-rare": "rare", "r-famous": "famous", "r-rare-2": "rare"}
+
+
 def fake_resolve_artist(name):
     return SEEDS.get(name)
 
@@ -45,6 +55,14 @@ def fake_artist_tags(mbids):
     return {mbid: TAGS.get(mbid, {}) for mbid in mbids}
 
 
+def fake_tag_radio(tags):
+    return RADIO
+
+
+def fake_recording_artists(mbids):
+    return {mbid: SONG_ARTISTS[mbid] for mbid in mbids if mbid in SONG_ARTISTS}
+
+
 @pytest.fixture
 def fake_sources(monkeypatch):
     monkeypatch.setattr(playlist, "resolve_artist", fake_resolve_artist)
@@ -52,6 +70,8 @@ def fake_sources(monkeypatch):
     monkeypatch.setattr(playlist, "artist_popularity", fake_artist_popularity)
     monkeypatch.setattr(playlist, "artist_top_recordings", fake_artist_top_recordings)
     monkeypatch.setattr(playlist, "artist_tags", fake_artist_tags)
+    monkeypatch.setattr(playlist, "tag_radio", fake_tag_radio)
+    monkeypatch.setattr(playlist, "recording_artists", fake_recording_artists)
 
 
 def build(names, niche=1.0, **request):
@@ -185,7 +205,7 @@ def test_genres_are_asked_for_in_batches(fake_sources, monkeypatch):
         calls.append(len(mbids))
         return fake_artist_tags(mbids)
     monkeypatch.setattr(playlist, "artist_tags", counting)
-    monkeypatch.setattr(playlist, "TAGS_PER_CALL", 2)
+    monkeypatch.setattr(playlist, "METADATA_PER_CALL", 2)
     build(["Seed One", "Seed Two"], tags=["rock"])
     assert calls == [2, 1]
 
@@ -196,7 +216,7 @@ def test_a_failed_genre_call_only_loses_its_artists(fake_sources, monkeypatch):
             raise httpx.HTTPError("502")
         return fake_artist_tags(mbids)
     monkeypatch.setattr(playlist, "artist_tags", flaky)
-    monkeypatch.setattr(playlist, "TAGS_PER_CALL", 1)
+    monkeypatch.setattr(playlist, "METADATA_PER_CALL", 1)
     result = build(["Seed One", "Seed Two"], tags=["rock"])
     assert artists(result) == {"rare"}
 
@@ -210,3 +230,83 @@ def test_no_genre_calls_without_genres_in_the_request(fake_sources, monkeypatch)
     monkeypatch.setattr(playlist, "artist_tags", counting)
     build(["Seed One", "Seed Two"])
     assert calls == []
+
+
+def test_genres_without_artists_find_artists_by_tag(fake_sources):
+    # rock matches famous (rock) and rare (post-rock), not mid (country)
+    result = build([], tags=["rock"])
+    assert artists(result) == {"famous", "rare"}
+
+
+def test_tag_artists_rank_by_their_most_tagged_song(fake_sources):
+    candidates = playlist.find_tag_candidates(["rock"])
+    assert sorted(candidates, key=lambda mbid: candidates[mbid]["rank"]) == ["rare", "famous", "mid"]
+
+
+def test_niche_zero_follows_the_tag_votes(fake_sources):
+    result = build([], niche=0, tags=["rock", "country"])
+    order = [track.artist_mbid for track in result.tracks]
+    assert order == ["rare", "rare", "famous", "famous", "mid", "mid"]
+
+
+def test_reason_names_the_genres(fake_sources):
+    result = build([], tags=["rock", "country"])
+    assert {track.reason for track in result.tracks} == {"Tagged rock or country"}
+
+
+def test_mood_genres_find_artists_when_no_genre_is_named(fake_sources, monkeypatch):
+    asked = []
+
+    def radio(tags):
+        asked.append(tags)
+        return RADIO
+    monkeypatch.setattr(playlist, "tag_radio", radio)
+    result = build([], mood_tags=["country"])
+    assert asked == [["country"]]
+    assert artists(result) == {"mid"}
+
+
+def test_excluded_genre_still_applies_without_artists(fake_sources):
+    # rare's ambient votes (4 of 5) make it a main genre
+    result = build([], tags=["rock"], exclude_tags=["ambient"])
+    assert artists(result) == {"famous"}
+
+
+def test_artists_not_found_do_not_fall_back_to_genres(fake_sources, monkeypatch):
+    asked = []
+    monkeypatch.setattr(playlist, "tag_radio", lambda tags: asked.append(tags) or RADIO)
+    result = build(["Nobody"], tags=["rock"])
+    assert result.why_empty == "no_seeds"
+    assert asked == []
+
+
+def test_no_artists_or_genres_says_no_seeds(fake_sources):
+    assert build([]).why_empty == "no_seeds"
+
+
+def test_failed_tag_search_says_no_genre_match(fake_sources, monkeypatch):
+    def broken(tags):
+        raise httpx.HTTPError("502")
+    monkeypatch.setattr(playlist, "tag_radio", broken)
+    result = build([], tags=["rock"])
+    assert result.tracks == []
+    assert result.why_empty == "no_genre_match"
+
+
+def test_failed_artist_lookup_only_loses_its_songs(fake_sources, monkeypatch):
+    def flaky(mbids):
+        if "r-famous" in mbids:
+            raise httpx.HTTPError("502")
+        return fake_recording_artists(mbids)
+    monkeypatch.setattr(playlist, "recording_artists", flaky)
+    monkeypatch.setattr(playlist, "METADATA_PER_CALL", 1)
+    assert set(playlist.find_tag_candidates(["rock"])) == {"rare", "mid"}
+
+
+def test_tag_ranks_stay_in_a_seeds_range(fake_sources, monkeypatch):
+    songs = [{"recording_mbid": f"song-{n}", "tag_count": 1} for n in range(80)]
+    monkeypatch.setattr(playlist, "tag_radio", lambda tags: songs)
+    monkeypatch.setattr(playlist, "recording_artists", lambda mbids: {mbid: f"by-{mbid}" for mbid in mbids})
+    candidates = playlist.find_tag_candidates(["rock"])
+    assert len(candidates) == 80
+    assert max(info["rank"] for info in candidates.values()) < playlist.SIMILAR_PER_SEED
