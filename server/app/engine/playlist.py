@@ -1,15 +1,18 @@
 """Engine v1: build a playlist from the artists the user named.
 
-seed names -> MBIDs -> similar artists -> sort by the niche slider -> 2 songs each
+seed names -> MBIDs -> similar artists -> genre filters -> sort by the niche slider -> 2 songs each
 """
 
 import httpx
 
 from app.ai.schemas import ParsedRequest
+from app.engine.genres import allowed, main_genres, matches_any, song_genres
 from app.engine.resolve import resolve_artist
 from app.engine.schemas import Playlist, Track
 from app.sources.listenbrainz import (
+    TAGS_PER_CALL,
     artist_popularity,
+    artist_tags,
     artist_top_recordings,
     similar_artists,
 )
@@ -63,6 +66,20 @@ def get_popularity(mbids: list[str]) -> dict[str, int]:
     return {mbid: users for mbid, users in popularity.items() if users is not None}
 
 
+def get_genres(mbids: list[str]) -> dict[str, set[str]]:
+    """Each artist's main genres, TAGS_PER_CALL artists per call. A failed
+    call only loses the genres of the artists in it."""
+    genres = {}
+    for start in range(0, len(mbids), TAGS_PER_CALL):
+        try:
+            votes = artist_tags(mbids[start:start + TAGS_PER_CALL])
+        except httpx.HTTPError:
+            continue
+        for mbid, artist_votes in votes.items():
+            genres[mbid] = main_genres(artist_votes)
+    return genres
+
+
 def order_candidates(candidates: dict[str, dict], popularity: dict[str, int], niche: float) -> list[str]:
     """Sort candidates by a mix of how unknown they are and how close a match.
 
@@ -79,6 +96,12 @@ def order_candidates(candidates: dict[str, dict], popularity: dict[str, int], ni
     return sorted(candidates, key=score)
 
 
+def mood_first(ordered: list[str], genres: dict[str, set[str]], mood_tags: list[str]) -> list[str]:
+    """Artists in a genre that fits the mood move to the front. Both groups
+    keep their order, and nobody is dropped."""
+    return sorted(ordered, key=lambda mbid: not matches_any(genres.get(mbid, set()), mood_tags))
+
+
 def to_track(rec: dict, artist_mbid: str, reason: str) -> Track:
     return Track(
         recording_mbid=rec["recording_mbid"],
@@ -91,8 +114,9 @@ def to_track(rec: dict, artist_mbid: str, reason: str) -> Track:
     )
 
 
-def pick_tracks(ordered: list[str], candidates: dict[str, dict]) -> list[Track]:
-    """Up to 2 new songs per artist, in order, until the playlist is full."""
+def pick_tracks(ordered: list[str], candidates: dict[str, dict], keep=None) -> list[Track]:
+    """Up to 2 new songs per artist, in order, until the playlist is full.
+    keep(song, artist_mbid) can turn a song down, like one in the wrong genre."""
     tracks = []
     seen = set()
     for mbid in ordered:
@@ -104,6 +128,7 @@ def pick_tracks(ordered: list[str], candidates: dict[str, dict]) -> list[Track]:
             rec for rec in recordings
             if rec.get("recording_mbid") and rec.get("recording_name")
             and rec["recording_mbid"] not in seen
+            and (keep is None or keep(rec, mbid))
         ]
         reason = f"Similar to {candidates[mbid]['seed']}"
         for rec in new[:TRACKS_PER_ARTIST]:
@@ -118,12 +143,33 @@ def build_playlist(request: ParsedRequest, niche: float = 1.0) -> Playlist:
     """The one function the endpoint calls.
 
     niche comes from the "How niche?" slider: 0 is closest matches first,
-    1 is least popular first.
+    1 is least popular first. Genres the user named (tags) or ruled out
+    (exclude_tags) filter artists and songs. Genres that fit the mood
+    (mood_tags) only move matching artists forward.
     """
     seeds = resolve_seeds(request.seed_artists)
     if not seeds:
-        return Playlist(tracks=[])
+        return Playlist(tracks=[], why_empty="no_seeds")
     candidates = find_candidates(seeds)
+    if not candidates:
+        return Playlist(tracks=[], why_empty="no_similar")
+
+    genres = {}
+    if request.tags or request.exclude_tags or request.mood_tags:
+        genres = get_genres(list(candidates))
+    filtering = bool(request.tags or request.exclude_tags)
+
+    def fits_genres(song: dict, mbid: str) -> bool:
+        return allowed(song_genres(song, genres.get(mbid, set())), request.tags, request.exclude_tags)
+
+    if filtering:
+        candidates = {
+            mbid: info for mbid, info in candidates.items()
+            if allowed(genres.get(mbid, set()), request.tags, request.exclude_tags)
+        }
     popularity = get_popularity(list(candidates))
-    ordered = order_candidates(candidates, popularity, niche)
-    return Playlist(tracks=pick_tracks(ordered, candidates))
+    ordered = mood_first(order_candidates(candidates, popularity, niche), genres, request.mood_tags)
+    tracks = pick_tracks(ordered, candidates, keep=fits_genres if filtering else None)
+    if tracks:
+        return Playlist(tracks=tracks)
+    return Playlist(tracks=[], why_empty="no_genre_match" if filtering else "no_similar")
