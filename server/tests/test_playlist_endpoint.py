@@ -429,3 +429,15 @@ def test_fifty_songs_is_fine(monkeypatch):
 def test_song_lines_drop_blanks_and_spaces():
     text = "  Burial - Archangel \n\n\t\nFour Tet - Baby\r\n"
     assert playlist_api.song_lines(text) == ["Burial - Archangel", "Four Tet - Baby"]
+
+
+def test_full_windows_paste_gets_the_clear_message(monkeypatch):
+    fake_engine(monkeypatch, [TRACK])
+    line = "A" * 200
+    fifty = "\r\n\r\n".join([line] * 50)
+    fifty_one = "\r\n\r\n".join([line] * 51)
+
+    assert post_playlist({"songs": fifty}).status_code == 200
+    response = post_playlist({"songs": fifty_one})
+    assert response.status_code == 422
+    assert "Paste up to 50 songs" in response.text

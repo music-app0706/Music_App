@@ -57,7 +57,10 @@ class PlaylistRequest(BaseModel):
     # already know (their top ListenBrainz artists and pasted songs' artists).
     new_to_me: float = Field(default=0.0, ge=0, le=1)
     # The pasted-songs box as typed, one song per line ("Artist - Title").
-    songs: str = Field(default="", max_length=MAX_SONGS * (MAX_SONG_LINE + 1))
+    # The hard cap only stops huge pastes. It leaves room for blank lines and
+    # Windows line endings, so the 50-song and 200-character checks below
+    # are the ones a real paste runs into, with their clearer messages.
+    songs: str = Field(default="", max_length=MAX_SONGS * MAX_SONG_LINE * 2)
 
     @field_validator("songs")
     @classmethod
