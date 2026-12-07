@@ -118,6 +118,9 @@ def test_creates_and_saves_playlist(monkeypatch, parser):
         "artists": ["Four Tet", "Burial"],
         "request": "",
         "niche": 0.3,
+        "listenbrainz_username": "",
+        "new_to_me": 0.0,
+        "songs": "",
     }
 
 
@@ -301,6 +304,12 @@ def test_genres_only_with_no_match_says_so(monkeypatch, parser):
         {"artists": ["a", "b", "c", "d", "e", "f"]},
         {"artists": ["Burial"], "niche": 2},
         {"request": "x" * 301},
+        {"songs": "\n  \n"},
+        {"listenbrainz_username": "   "},
+        {"listenbrainz_username": "x" * 65},
+        {"artists": ["Burial"], "new_to_me": 1.5},
+        {"songs": "\n".join(f"Artist - Song {n}" for n in range(51))},
+        {"songs": "Artist - " + "x" * 200},
     ],
 )
 def test_rejects_bad_input(monkeypatch, parser, body):
@@ -373,3 +382,62 @@ def test_another_ip_has_its_own_limit(monkeypatch):
 
     assert response.status_code == 200
     created_ids.append(response.json()["id"])
+
+
+def test_taste_inputs_are_saved(monkeypatch):
+    fake_engine(monkeypatch, [TRACK])
+
+    response = post_playlist(
+        {
+            "artists": ["Burial"],
+            "listenbrainz_username": " rob ",
+            "new_to_me": 0.8,
+            "songs": "Burial - Archangel\n\n  Four Tet - Two Thousand and Seventeen  \n",
+        }
+    )
+
+    assert response.status_code == 200
+    saved = get_saved(response.json()["id"])
+    assert saved.request["listenbrainz_username"] == "rob"
+    assert saved.request["new_to_me"] == 0.8
+    assert "Four Tet - Two Thousand and Seventeen" in saved.request["songs"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"listenbrainz_username": "rob"},
+        {"songs": "Burial - Archangel"},
+    ],
+)
+def test_username_or_songs_alone_are_enough(monkeypatch, body):
+    calls = fake_engine(monkeypatch, [TRACK])
+
+    response = post_playlist(body)
+
+    assert response.status_code == 200
+    assert len(calls) == 1
+
+
+def test_fifty_songs_is_fine(monkeypatch):
+    fake_engine(monkeypatch, [TRACK])
+    songs = "\n".join(f"Artist - Song {n}" for n in range(50)) + "\n\n\n"
+
+    assert post_playlist({"songs": songs}).status_code == 200
+
+
+def test_song_lines_drop_blanks_and_spaces():
+    text = "  Burial - Archangel \n\n\t\nFour Tet - Baby\r\n"
+    assert playlist_api.song_lines(text) == ["Burial - Archangel", "Four Tet - Baby"]
+
+
+def test_full_windows_paste_gets_the_clear_message(monkeypatch):
+    fake_engine(monkeypatch, [TRACK])
+    line = "A" * 200
+    fifty = "\r\n\r\n".join([line] * 50)
+    fifty_one = "\r\n\r\n".join([line] * 51)
+
+    assert post_playlist({"songs": fifty}).status_code == 200
+    response = post_playlist({"songs": fifty_one})
+    assert response.status_code == 422
+    assert "Paste up to 50 songs" in response.text

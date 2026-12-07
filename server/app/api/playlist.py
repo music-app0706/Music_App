@@ -3,7 +3,13 @@ import math
 from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy.orm import Session
 
 from app.ai.parser import parse_request
@@ -27,6 +33,16 @@ ArtistName = Annotated[
 ]
 # What the user typed in the mood box: spaces trimmed, may be empty.
 RequestText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+# A ListenBrainz username: spaces trimmed, may be empty.
+Username = Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)]
+
+MAX_SONGS = 50
+MAX_SONG_LINE = 200
+
+
+def song_lines(text: str) -> list[str]:
+    """The pasted-songs box as one song per line, without blank lines."""
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 class PlaylistRequest(BaseModel):
@@ -35,11 +51,39 @@ class PlaylistRequest(BaseModel):
     request: RequestText = ""
     # The "How niche?" slider: 0 is closest matches first, 1 is least popular first.
     niche: float = Field(default=0.5, ge=0, le=1)
+    # Their ListenBrainz username, to use their listening history.
+    listenbrainz_username: Username = ""
+    # The "New to me" slider: 0 is no effect, 1 leaves out every artist they
+    # already know (their top ListenBrainz artists and pasted songs' artists).
+    new_to_me: float = Field(default=0.0, ge=0, le=1)
+    # The pasted-songs box as typed, one song per line ("Artist - Title").
+    # The hard cap only stops huge pastes. It leaves room for blank lines and
+    # Windows line endings, so the 50-song and 200-character checks below
+    # are the ones a real paste runs into, with their clearer messages.
+    songs: str = Field(default="", max_length=MAX_SONGS * MAX_SONG_LINE * 2)
+
+    @field_validator("songs")
+    @classmethod
+    def songs_fit(cls, text: str) -> str:
+        lines = song_lines(text)
+        if len(lines) > MAX_SONGS:
+            raise ValueError(f"Paste up to {MAX_SONGS} songs.")
+        if any(len(line) > MAX_SONG_LINE for line in lines):
+            raise ValueError(f"Each song can be up to {MAX_SONG_LINE} characters.")
+        return text
 
     @model_validator(mode="after")
-    def needs_artists_or_request(self) -> Self:
-        if not self.artists and not self.request:
-            raise ValueError("Name an artist or say what you're in the mood for.")
+    def needs_some_input(self) -> Self:
+        if not (
+            self.artists
+            or self.request
+            or self.listenbrainz_username
+            or song_lines(self.songs)
+        ):
+            raise ValueError(
+                "Name an artist, say what you're in the mood for, "
+                "add your ListenBrainz username or paste some songs."
+            )
         return self
 
 
@@ -147,6 +191,10 @@ def create_playlist(
             f"more than {MAX_SEEDS} artists (left out {', '.join(left_out)})"
         )
 
+    # TODO: once William's taste-input PR is merged, also pass
+    # username=body.listenbrainz_username or None, new_to_me=body.new_to_me
+    # and songs=song_lines(body.songs) or None. Until then build_playlist
+    # doesn't take them, so they're only saved with the playlist.
     playlist = build_playlist(parsed, niche=body.niche)
 
     if not playlist.tracks:
