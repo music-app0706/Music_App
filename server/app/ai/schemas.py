@@ -8,6 +8,9 @@ from app.engine.genres import GENRES, matches
 
 CURRENT_YEAR = date.today().year
 MAX_UNSUPPORTED = 5
+# A word that isn't a genre itself is only kept when at least this many
+# genres use it: "indie" (4) is a family, "love" (only "zouk love") isn't.
+MIN_GENRES_FOR_A_WORD = 3
 
 
 def _squash(name: str) -> str:
@@ -15,7 +18,11 @@ def _squash(name: str) -> str:
     return re.sub(r"[\s-]+", "", name.casefold())
 
 
-_BY_SPELLING = {_squash(genre): genre for genre in GENRES}
+# Sorted, so when two genres squash the same ("hyper techno", "hypertechno")
+# the same one wins on every run.
+_BY_SPELLING: dict[str, str] = {}
+for _genre in sorted(GENRES):
+    _BY_SPELLING.setdefault(_squash(_genre), _genre)
 
 
 def known_genre(name: str) -> str | None:
@@ -24,8 +31,9 @@ def known_genre(name: str) -> str | None:
     - Spelling differences are fixed: "lofi" -> "lo-fi", "hip-hop" -> "hip hop".
     - A trailing "music" is dropped when the rest is a genre:
       "electronic music" -> "electronic". ("christmas music" is a genre itself.)
-    - A word real genres are built from is kept, because the engine matches
-      whole words: "indie" matches "indie rock", "indie pop" and "indie folk".
+    - A word several real genres are built from is kept, because the engine
+      matches whole words: "indie" matches "indie rock", "indie pop" and
+      "indie folk". A word only one or two genres use ("love") is None.
     - Anything else ("sad girl") is None. Filtering by it would leave nothing.
     """
     name = " ".join(name.casefold().split())
@@ -36,7 +44,7 @@ def known_genre(name: str) -> str | None:
         return exact
     if name.endswith(" music"):
         return known_genre(name.removesuffix(" music"))
-    if any(matches(genre, name) for genre in GENRES):
+    if sum(matches(genre, name) for genre in GENRES) >= MIN_GENRES_FOR_A_WORD:
         return name
     return None
 
@@ -45,6 +53,8 @@ def _split_known(names: list[str]) -> tuple[list[str], list[str]]:
     """(MusicBrainz names of the usable genres, the names that weren't usable)."""
     known, unknown = [], []
     for name in names:
+        if not name.strip():
+            continue
         genre = known_genre(name)
         if genre is None:
             unknown.append(name.strip())

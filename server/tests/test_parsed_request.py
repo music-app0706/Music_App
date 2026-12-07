@@ -16,8 +16,11 @@ from app.ai.schemas import ParsedRequest, known_genre
         # A trailing "music" is dropped, unless it's part of the genre.
         ("electronic music", "electronic"),
         ("christmas music", "christmas music"),
-        # Words real genres are built from work with the engine's matching.
+        # Words several genres are built from work with the engine's matching.
         ("indie", "indie"),
+        # A word only one or two genres use isn't a family of genres.
+        ("love", None),
+        ("chamber", None),
         # Not genres.
         ("sad girl", None),
         ("music", None),
@@ -81,3 +84,15 @@ def test_gemini_schema_is_unchanged():
         "seed_artists",
         "unsupported",
     }
+
+
+def test_blank_genres_are_skipped_quietly():
+    parsed = ParsedRequest(tags=["  ", "shoegaze"], exclude_tags=[""])
+    assert parsed.tags == ["shoegaze"]
+    assert parsed.unsupported == []
+
+
+def test_spellings_that_squash_the_same_pick_the_first_alphabetically():
+    # Both are on MusicBrainz's list and squash to "hypertechno".
+    assert known_genre("hypertechno") == "hyper techno"
+    assert known_genre("Hyper-Techno") == "hyper techno"
