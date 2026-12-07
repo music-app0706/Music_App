@@ -82,6 +82,10 @@ def artists(result):
     return {track.artist_mbid for track in result.tracks}
 
 
+def evidence(result):
+    return {track.artist_mbid: track.evidence for track in result.tracks}
+
+
 def test_at_most_two_tracks_per_artist(fake_sources):
     result = build(["Seed One", "Seed Two"])
     counts = Counter(track.artist_mbid for track in result.tracks)
@@ -310,3 +314,54 @@ def test_tag_ranks_stay_in_a_seeds_range(fake_sources, monkeypatch):
     candidates = playlist.find_tag_candidates(["rock"])
     assert len(candidates) == 80
     assert max(info["rank"] for info in candidates.values()) < playlist.SIMILAR_PER_SEED
+
+
+def test_evidence_names_the_seed_and_how_close_a_match(fake_sources):
+    # rare is second on both lists, and on a tie Seed One keeps it
+    found = evidence(build(["Seed One", "Seed Two"]))
+    assert (found["rare"].similar_to, found["rare"].match_rank) == ("Seed One", 2)
+    assert (found["mid"].similar_to, found["mid"].match_rank) == ("Seed Two", 1)
+
+
+def test_evidence_has_the_listener_count(fake_sources):
+    assert evidence(build(["Seed One", "Seed Two"]))["rare"].listeners == 2_000
+
+
+def test_evidence_lists_the_requested_genres_each_song_matched(fake_sources):
+    found = evidence(build(["Seed One", "Seed Two"], tags=["rock", "ambient"]))
+    assert found["rare"].genres == ["rock", "ambient"]
+    assert found["famous"].genres == ["rock"]
+
+
+def test_evidence_uses_a_songs_own_genres(fake_sources, monkeypatch):
+    # famous is pop and rock, but this song is only tagged post-rock
+    def tagged(mbid):
+        return [{"recording_mbid": f"{mbid}-song", "recording_name": "Song", "tags": [{"tag": "post-rock", "genre_mbid": "p"}]}]
+    monkeypatch.setattr(playlist, "artist_top_recordings", tagged)
+    found = evidence(build(["Seed One", "Seed Two"], tags=["rock", "pop"]))
+    assert found["famous"].genres == ["rock"]
+
+
+def test_evidence_marks_artists_that_fit_the_mood(fake_sources):
+    found = evidence(build(["Seed One", "Seed Two"], mood_tags=["country"]))
+    assert found["mid"].mood_match
+    assert not found["rare"].mood_match
+
+
+def test_genre_only_picks_have_no_seed_or_rank(fake_sources):
+    found = evidence(build([], tags=["rock"]))
+    assert found["rare"].similar_to is None
+    assert found["rare"].match_rank is None
+    assert found["rare"].genres == ["rock"]
+
+
+def test_made_from_lists_the_seeds_that_were_found(fake_sources):
+    assert build(["Seed One", "Nobody", "Seed Two"]).made_from == ["Seed One", "Seed Two"]
+
+
+def test_made_from_lists_the_genres_without_artists(fake_sources):
+    assert build([], tags=["rock", "country"]).made_from == ["rock", "country"]
+
+
+def test_made_from_lists_the_mood_genres_when_they_found_the_artists(fake_sources):
+    assert build([], mood_tags=["country"]).made_from == ["country"]
