@@ -28,16 +28,25 @@ def summarize(tracks: list[Track], listeners: dict[str, int], candidates: dict[s
     }
 
 
+def lower(result: dict, field: str, or_equal: bool = False) -> bool:
+    ours, theirs = result["engine"][field], result["baseline"][field]
+    if ours is None or theirs is None:
+        return False
+    return ours <= theirs if or_equal else ours < theirs
+
+
 def verdict(results: list[dict]) -> dict:
     needed = math.ceil(len(results) * NEEDED / OUT_OF)
     full = sum(r["engine"]["tracks"] >= engine.TARGET_TRACKS for r in results)
-    more_niche = sum(
-        r["engine"]["median_listeners"] is not None
-        and r["baseline"]["median_listeners"] is not None
-        and r["engine"]["median_listeners"] < r["baseline"]["median_listeners"]
-        for r in results
-    )
-    return {"full": full, "more_niche": more_niche, "needed": needed, "passes": full >= needed and more_niche >= needed}
+    more_niche = sum(lower(r, "median_listeners") for r in results)
+    as_close = sum(lower(r, "match_rank", or_equal=True) for r in results)
+    return {
+        "full": full,
+        "more_niche": more_niche,
+        "as_close": as_close,
+        "needed": needed,
+        "passes": min(full, more_niche, as_close) >= needed,
+    }
 
 
 def compare_profile(names: list[str], niche: float) -> dict:
@@ -85,9 +94,14 @@ def main() -> None:
         )
 
     summary = verdict(results)
+    checks = [
+        (f"Profiles with {engine.TARGET_TRACKS} tracks", summary["full"]),
+        ("More niche than baseline", summary["more_niche"]),
+        ("Matches as close as baseline", summary["as_close"]),
+    ]
     print()
-    print(f"Profiles with {engine.TARGET_TRACKS} tracks:    {summary['full']}/{len(results)} (need {summary['needed']})")
-    print(f"More niche than baseline:  {summary['more_niche']}/{len(results)} (need {summary['needed']})")
+    for label, count in checks:
+        print(f"{label + ':':<30}{count}/{len(results)} (need {summary['needed']})")
     print("PASS" if summary["passes"] else "FAIL")
 
 

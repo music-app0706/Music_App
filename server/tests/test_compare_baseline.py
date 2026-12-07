@@ -20,10 +20,10 @@ def track(artist):
     )
 
 
-def result(engine_tracks, engine_median, baseline_median):
+def result(engine_tracks, engine_median, baseline_median, engine_rank=5, baseline_rank=20):
     return {
-        "engine": {"tracks": engine_tracks, "median_listeners": engine_median},
-        "baseline": {"tracks": 25, "median_listeners": baseline_median},
+        "engine": {"tracks": engine_tracks, "median_listeners": engine_median, "match_rank": engine_rank},
+        "baseline": {"tracks": 25, "median_listeners": baseline_median, "match_rank": baseline_rank},
     }
 
 
@@ -49,9 +49,9 @@ def test_empty_playlist():
     assert summary == {"tracks": 0, "median_listeners": None, "under_cutoff": 0.0, "match_rank": None}
 
 
-def test_passes_when_12_of_15_profiles_are_full_and_more_niche():
-    results = [result(25, 30_000, 400_000)] * 12 + [result(10, 500_000, 400_000)] * 3
-    assert cb.verdict(results) == {"full": 12, "more_niche": 12, "needed": 12, "passes": True}
+def test_passes_when_12_of_15_profiles_meet_every_check():
+    results = [result(25, 30_000, 400_000)] * 12 + [result(10, 500_000, 400_000, engine_rank=25)] * 3
+    assert cb.verdict(results) == {"full": 12, "more_niche": 12, "as_close": 12, "needed": 12, "passes": True}
 
 
 def test_fails_when_too_few_profiles_are_full():
@@ -63,3 +63,14 @@ def test_fails_when_too_few_profiles_are_full():
 
 def test_a_profile_with_no_listener_counts_is_not_more_niche():
     assert cb.verdict([result(25, None, 400_000)])["more_niche"] == 0
+
+
+def test_fails_when_matches_are_further_than_baseline():
+    results = [result(25, 30_000, 400_000)] * 11 + [result(25, 30_000, 400_000, engine_rank=25)] * 4
+    summary = cb.verdict(results)
+    assert summary["as_close"] == 11
+    assert summary["passes"] is False
+
+
+def test_equal_match_rank_counts_as_close():
+    assert cb.verdict([result(25, 30_000, 400_000, engine_rank=7, baseline_rank=7)])["as_close"] == 1
