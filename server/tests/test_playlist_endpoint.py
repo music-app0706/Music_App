@@ -7,7 +7,7 @@ from app.api import playlist as playlist_api
 from app.api.rate_limit import playlist_limiter
 from app.config import settings
 from app.db import SessionLocal
-from app.engine.schemas import Playlist, Track
+from app.engine.schemas import Evidence, Playlist, Track
 from app.main import app
 from app.models import SavedPlaylist
 
@@ -42,9 +42,11 @@ class FakeParser:
     def __init__(self):
         self.result: ParsedRequest | None = ParsedRequest()
         self.texts: list[str] = []
+        self.artists: list[list[str] | None] = []
 
-    def __call__(self, text: str) -> ParsedRequest | None:
+    def __call__(self, text: str, artists: list[str] | None = None):
         self.texts.append(text)
+        self.artists.append(artists)
         return self.result
 
 
@@ -441,3 +443,54 @@ def test_full_windows_paste_gets_the_clear_message(monkeypatch):
     response = post_playlist({"songs": fifty_one})
     assert response.status_code == 422
     assert "Paste up to 50 songs" in response.text
+
+
+@pytest.mark.parametrize(
+    ("slider", "popularity", "expected"),
+    [
+        (0.5, "niche", 0.8),  # "nothing too famous" moves the slider up
+        (0.9, "niche", 0.9),  # but never back down
+        (0.5, "popular", 0.2),  # "hits" moves it down
+        (0.1, "popular", 0.1),  # but never back up
+        (0.5, None, 0.5),  # no popularity words: the slider as set
+    ],
+)
+def test_popularity_words_move_the_slider(
+    monkeypatch, parser, slider, popularity, expected
+):
+    calls = fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(seed_artists=["Burial"], popularity=popularity)
+
+    response = post_playlist({"request": "like Burial", "niche": slider})
+
+    assert response.status_code == 200
+    assert calls[0]["niche"] == expected
+    # Popularity words aren't something we "can't do yet".
+    assert response.json()["unsupported"] == []
+
+
+def test_gemini_sees_the_typed_artists(monkeypatch, parser):
+    fake_engine(monkeypatch, [TRACK])
+
+    post_playlist({"artists": [" Fela Kuti "], "request": "something to dance to"})
+
+    assert parser.texts == ["something to dance to"]
+    assert parser.artists == [["Fela Kuti"]]
+
+
+def test_reason_is_explained_from_the_evidence(monkeypatch, parser):
+    explained = TRACK.model_copy(
+        update={
+            "evidence": Evidence(
+                similar_to="Four Tet", match_rank=2, listeners=6270, mood_match=True
+            )
+        }
+    )
+    fake_engine(monkeypatch, [explained])
+    parser.result = ParsedRequest(seed_artists=["Four Tet"], mood="late night")
+
+    response = post_playlist({"request": "Four Tet for late night"})
+
+    expected = "Similar to Four Tet, and fits “late night”"
+    assert response.json()["tracks"][0]["reason"] == expected
+    assert get_saved(response.json()["id"]).tracks[0]["reason"] == expected

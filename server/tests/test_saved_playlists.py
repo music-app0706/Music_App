@@ -43,10 +43,16 @@ TRACKS = [
 created_ids: list[str] = []
 
 
-def save_playlist(request: dict | None = None, parsed_request: dict | None = None) -> str:
+def save_playlist(
+    request: dict | None = None,
+    parsed_request: dict | None = None,
+    made_from: list[str] | None = None,
+) -> str:
     """Save a playlist straight to the database and return its share code."""
     with SessionLocal() as db:
-        playlist = SavedPlaylist(tracks=TRACKS, request=request, parsed_request=parsed_request)
+        playlist = SavedPlaylist(
+            tracks=TRACKS, request=request, parsed_request=parsed_request, made_from=made_from
+        )
         db.add(playlist)
         db.commit()
         created_ids.append(playlist.id)
@@ -84,13 +90,38 @@ def test_get_saved_playlist():
     body = response.json()
     assert body["id"] == playlist_id
     assert [t["recording_name"] for t in body["tracks"]] == ["Archangel", "Ghost Hardware"]
-    assert body["artists"] == ["Burial", "Four Tet"]
+    assert body["made_from"] == ["Burial", "Four Tet"]
     assert body["request"] == "late night"
     assert body["ratings"] == {}
     assert body["created_at"]
 
 
-def test_artists_come_from_what_the_engine_used():
+def test_made_from_column_comes_first():
+    # Typed with a typo; the engine only found the real artists.
+    playlist_id = save_playlist(
+        {"artists": ["Burial", "Qzxvw Plorkent"], "request": "", "niche": 0.5},
+        {"seed_artists": ["Burial", "Qzxvw Plorkent"]},
+        made_from=["Burial"],
+    )
+
+    body = client.get(f"/playlists/{playlist_id}").json()
+
+    assert body["made_from"] == ["Burial"]
+
+
+def test_made_from_can_be_genres():
+    playlist_id = save_playlist(
+        {"artists": [], "request": "shoegaze", "niche": 0.5},
+        {"seed_artists": []},
+        made_from=["shoegaze"],
+    )
+
+    body = client.get(f"/playlists/{playlist_id}").json()
+
+    assert body["made_from"] == ["shoegaze"]
+
+
+def test_older_playlists_fall_back_to_what_the_engine_used():
     # Typed nothing, but Gemini found two artists in the mood text.
     playlist_id = save_playlist(
         {"artists": [], "request": "like Burial and Four Tet", "niche": 0.5},
@@ -99,7 +130,7 @@ def test_artists_come_from_what_the_engine_used():
 
     body = client.get(f"/playlists/{playlist_id}").json()
 
-    assert body["artists"] == ["Burial", "Four Tet"]
+    assert body["made_from"] == ["Burial", "Four Tet"]
     assert body["request"] == "like Burial and Four Tet"
 
 
@@ -108,7 +139,7 @@ def test_playlist_without_saved_request_still_loads():
 
     body = client.get(f"/playlists/{playlist_id}").json()
 
-    assert body["artists"] == []
+    assert body["made_from"] == []
     assert body["request"] == ""
 
 

@@ -1,0 +1,548 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Music App API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/playlist": {
+      "post": {
+        "summary": "Create Playlist",
+        "operationId": "create_playlist_playlist_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/playlists/{playlist_id}": {
+      "get": {
+        "summary": "Get Saved Playlist",
+        "operationId": "get_saved_playlist_playlists__playlist_id__get",
+        "parameters": [
+          {
+            "name": "playlist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Playlist Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPlaylistResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/playlists/{playlist_id}/ratings/{recording_mbid}": {
+      "put": {
+        "summary": "Rate Track",
+        "operationId": "rate_track_playlists__playlist_id__ratings__recording_mbid__put",
+        "parameters": [
+          {
+            "name": "playlist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Playlist Id"
+            }
+          },
+          {
+            "name": "recording_mbid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 36,
+              "maxLength": 36,
+              "title": "Recording Mbid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RatingBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Unrate Track",
+        "operationId": "unrate_track_playlists__playlist_id__ratings__recording_mbid__delete",
+        "parameters": [
+          {
+            "name": "playlist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Playlist Id"
+            }
+          },
+          {
+            "name": "recording_mbid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 36,
+              "maxLength": 36,
+              "title": "Recording Mbid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Evidence": {
+        "properties": {
+          "similar_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Similar To"
+          },
+          "match_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Rank"
+          },
+          "listeners": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listeners"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Genres"
+          },
+          "mood_match": {
+            "type": "boolean",
+            "title": "Mood Match",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "Evidence"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "PlaylistRequest": {
+        "properties": {
+          "artists": {
+            "items": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Artists"
+          },
+          "request": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Request",
+            "default": ""
+          },
+          "niche": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Niche",
+            "default": 0.5
+          },
+          "listenbrainz_username": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Listenbrainz Username",
+            "default": ""
+          },
+          "new_to_me": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "New To Me",
+            "default": 0.0
+          },
+          "songs": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Songs",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "PlaylistRequest"
+      },
+      "PlaylistResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            },
+            "type": "array",
+            "title": "Tracks"
+          },
+          "unsupported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unsupported"
+          },
+          "parse_failed": {
+            "type": "boolean",
+            "title": "Parse Failed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tracks"
+        ],
+        "title": "PlaylistResponse"
+      },
+      "RatingBody": {
+        "properties": {
+          "thumbs_up": {
+            "type": "boolean",
+            "title": "Thumbs Up"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thumbs_up"
+        ],
+        "title": "RatingBody"
+      },
+      "RatingResponse": {
+        "properties": {
+          "recording_mbid": {
+            "type": "string",
+            "title": "Recording Mbid"
+          },
+          "thumbs_up": {
+            "type": "boolean",
+            "title": "Thumbs Up"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recording_mbid",
+          "thumbs_up"
+        ],
+        "title": "RatingResponse"
+      },
+      "SavedPlaylistResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            },
+            "type": "array",
+            "title": "Tracks"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "made_from": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Made From"
+          },
+          "request": {
+            "type": "string",
+            "title": "Request"
+          },
+          "ratings": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Ratings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tracks",
+          "created_at",
+          "made_from",
+          "request",
+          "ratings"
+        ],
+        "title": "SavedPlaylistResponse"
+      },
+      "Track": {
+        "properties": {
+          "recording_mbid": {
+            "type": "string",
+            "title": "Recording Mbid"
+          },
+          "recording_name": {
+            "type": "string",
+            "title": "Recording Name"
+          },
+          "artist_mbid": {
+            "type": "string",
+            "title": "Artist Mbid"
+          },
+          "artist_name": {
+            "type": "string",
+            "title": "Artist Name"
+          },
+          "release_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Name"
+          },
+          "caa_release_mbid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caa Release Mbid"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Evidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "recording_mbid",
+          "recording_name",
+          "artist_mbid",
+          "artist_name",
+          "reason"
+        ],
+        "title": "Track"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}
