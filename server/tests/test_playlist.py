@@ -475,6 +475,7 @@ def test_genres_are_used_when_the_username_gives_nothing(fake_sources, listener)
     listener.user = None
     result = build([], username="nobody", tags=["rock"])
     assert result.made_from == ["rock"]
+    assert result.notes == ["no_user"]
     assert artists(result) == {"famous", "rare"}
 
 
@@ -527,3 +528,44 @@ def test_new_to_me_one_skips_songs_featuring_a_known_artist(fake_sources, listen
     monkeypatch.setattr(playlist, "artist_top_recordings", featuring)
     result = build(["Seed One", "Seed Two"], username="rob", new_to_me=1)
     assert {track.recording_mbid for track in result.tracks} == {"famous-own", "rare-own", "mid-own"}
+
+
+def resolve_or_fail(name):
+    if name == "Flaky":
+        raise httpx.HTTPStatusError("503", request=httpx.Request("GET", "https://musicbrainz.org"), response=httpx.Response(503))
+    return fake_resolve_artist(name)
+
+
+def test_failed_artist_lookups_say_lookup_failed(fake_sources, monkeypatch):
+    monkeypatch.setattr(playlist, "resolve_artist", resolve_or_fail)
+    result = build(["Flaky", "Nobody"])
+    assert result.tracks == []
+    assert result.why_empty == "lookup_failed"
+
+
+def test_a_failed_lookup_next_to_found_artists_is_noted(fake_sources, monkeypatch):
+    monkeypatch.setattr(playlist, "resolve_artist", resolve_or_fail)
+    result = build(["Seed One", "Flaky"])
+    assert result.made_from == ["Seed One"]
+    assert result.notes == ["lookup_failed"]
+
+
+def test_unknown_user_next_to_typed_artists_is_noted(fake_sources, listener):
+    listener.user = None
+    result = build(["Seed One", "Seed Two"], username="nobody", new_to_me=0.5)
+    assert len(result.tracks) > 0
+    assert result.notes == ["no_user"]
+
+
+def test_user_without_stats_next_to_typed_artists_is_noted(fake_sources, listener):
+    result = build(["Seed One", "Seed Two"], username="new-user", new_to_me=0.5)
+    assert result.notes == ["no_user_stats"]
+
+
+def test_a_username_that_was_not_needed_gives_no_note(fake_sources, listener):
+    listener.user = None
+    assert build(["Seed One", "Seed Two"], username="nobody").notes == []
+
+
+def test_no_notes_when_nothing_went_wrong(fake_sources):
+    assert build(["Seed One", "Seed Two"]).notes == []

@@ -30,17 +30,20 @@ TRACKS_PER_ARTIST = 2
 TARGET_TRACKS = 25
 
 
-def resolve_seeds(names: list[str]) -> dict[str, str]:
-    """Map each seed name we could find on MusicBrainz to its MBID."""
+def resolve_seeds(names: list[str]) -> tuple[dict[str, str], list[str]]:
+    """Map each seed name we could find on MusicBrainz to its MBID, and list
+    the names whose lookup failed, since those may be found if tried again."""
     seeds = {}
+    failed = []
     for name in names:
         try:
             mbid = resolve_artist(name)
         except httpx.HTTPError:
+            failed.append(name)
             continue
         if mbid:
             seeds[name] = mbid
-    return seeds
+    return seeds, failed
 
 
 def find_candidates(seeds: dict[str, str]) -> dict[str, dict]:
@@ -225,15 +228,22 @@ def build_playlist(
     """
     pasted = from_songs(songs or [])
     user: Taste | None = Taste({}, set())
+    notes = []
     # The username is only needed for its seeds or for "New to me"
     if username and (new_to_me > 0 or not (request.seed_artists or pasted.seeds)):
         user = from_user(username)
+        if user is None:
+            notes.append("no_user")
+        elif not user.known:
+            notes.append("no_user_stats")
     known = pasted.known | (user.known if user else set())
 
     if request.seed_artists:
-        seeds = resolve_seeds(request.seed_artists)
+        seeds, failed = resolve_seeds(request.seed_artists)
         if not seeds:
-            return Playlist(tracks=[], why_empty="no_seeds")
+            return Playlist(tracks=[], why_empty="lookup_failed" if failed else "no_seeds")
+        if failed:
+            notes.append("lookup_failed")
     else:
         seeds = pasted.seeds or (user.seeds if user else {})
 
@@ -293,5 +303,5 @@ def build_playlist(
     max_known = TARGET_TRACKS - math.ceil(new_to_me * TARGET_TRACKS)
     tracks = pick_tracks(ordered, candidates, keep=keep, explain=explain, known=known, max_known=max_known)
     if tracks:
-        return Playlist(tracks=tracks, made_from=made_from)
+        return Playlist(tracks=tracks, made_from=made_from, notes=notes)
     return Playlist(tracks=[], why_empty="no_genre_match" if filtering else "no_similar")
