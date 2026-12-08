@@ -165,8 +165,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** Artists */
-            artists: string[];
+            /** Made From */
+            made_from: string[];
             /** Request */
             request: string;
             /** Ratings */

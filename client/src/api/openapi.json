@@ -408,12 +408,12 @@
             "format": "date-time",
             "title": "Created At"
           },
-          "artists": {
+          "made_from": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Artists"
+            "title": "Made From"
           },
           "request": {
             "type": "string",
@@ -432,7 +432,7 @@
           "id",
           "tracks",
           "created_at",
-          "artists",
+          "made_from",
           "request",
           "ratings"
         ],
