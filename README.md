@@ -13,10 +13,11 @@ waiting for downloads.
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/), running, for the API and database
 - Node.js 22 or newer, for the website
 - Python 3.14, only to run the tests or scripts outside Docker
-- **Mac users: check whether another Postgres is running** (Postgres.app or
-  Homebrew), with `lsof -i :5432`. If anything shows up, also do the
-  "Another Postgres" step below. Otherwise the tests fail with
-  `role "music" does not exist`.
+- **If you already have Postgres installed** (Postgres.app, Homebrew, or a
+  Linux or Windows install), check whether it's running: `lsof -i :5432` on
+  Mac or Linux, `netstat -ano | findstr :5432` on Windows. If anything shows
+  up, also do the "Another Postgres" step below. Otherwise the tests fail
+  with `role "music" does not exist`.
 
 ### 1. Get the code
 
@@ -56,14 +57,15 @@ npm run dev
 ```
 
 Open http://localhost:5173 and make a playlist. **The first ones after the
-API starts can take up to a minute**, because nothing is cached yet. After
+API starts can take a minute or more**, because nothing is cached yet. After
 that, most take 10–20 seconds.
 
-### Another Postgres on your computer (Postgres.app, Homebrew)
+### Another Postgres on your computer
 
 Two settings move our database to port 5433, so the two don't clash:
 
-1. `cp .env.example .env`, then in `.env` set `POSTGRES_PORT=5433`.
+1. `cp .env.example .env`, then in `.env` uncomment the `POSTGRES_PORT` line
+   and set it to `5433`.
 2. In `server/.env`, uncomment the `DATABASE_URL` line and change `5432` to `5433`.
 
 Then run `docker compose up -d` again. The API inside Docker isn't affected;
