@@ -8,11 +8,12 @@ from app.sources import http, listenbrainz
 class FakeListenBrainz:
     def __init__(self):
         self.answer = []
+        self.status = 200
         self.sent = []
 
     def request(self, method, url, params=None, json=None, headers=None, timeout=None):
-        self.sent.append({"params": params, "headers": headers})
-        return httpx.Response(200, json=self.answer, request=httpx.Request(method, url))
+        self.sent.append({"params": params, "json": json, "headers": headers})
+        return httpx.Response(self.status, json=self.answer, request=httpx.Request(method, url))
 
 
 @pytest.fixture
@@ -103,4 +104,56 @@ def test_recording_artists_asks_for_every_song_in_one_call(api):
 
 def test_no_songs_means_no_call(api):
     assert listenbrainz.recording_artists([]) == {}
+    assert api.sent == []
+
+
+def test_user_without_stats_has_no_artists(api):
+    api.status = 204
+    assert listenbrainz.user_top_artists("new-user") == []
+
+
+def test_unknown_user_is_an_error(api):
+    api.status = 404
+    with pytest.raises(httpx.HTTPStatusError):
+        listenbrainz.user_top_artists("nobody")
+
+
+def test_artist_names_come_from_musicbrainz(api):
+    api.answer = [{"artist_mbid": "kanye", "name": "Ye"}]
+    assert listenbrainz.artist_names(["kanye"]) == {"kanye": "Ye"}
+
+
+def test_artist_names_asks_for_every_artist_in_one_call(api):
+    listenbrainz.artist_names(["a", "b"])
+    assert len(api.sent) == 1
+    assert api.sent[0]["params"] == {"artist_mbids": "a,b"}
+
+
+def test_artist_names_without_artists_makes_no_call(api):
+    assert listenbrainz.artist_names([]) == {}
+    assert api.sent == []
+
+
+def test_lookup_songs_sends_each_artist_and_title(api):
+    listenbrainz.lookup_songs([("Radiohead", "Weird Fishes"), ("Burial", "Archangel")])
+    assert len(api.sent) == 1
+    assert api.sent[0]["json"] == {
+        "recordings": [
+            {"artist_name": "Radiohead", "recording_name": "Weird Fishes"},
+            {"artist_name": "Burial", "recording_name": "Archangel"},
+        ]
+    }
+
+
+def test_lookup_songs_keeps_every_credit_and_leaves_out_misses(api):
+    api.answer = [
+        {"index": 0, "artist_mbids": ["daft-punk", "pharrell"]},
+        {"index": 1, "artist_name_arg": "Nobody"},
+    ]
+    songs = [("Daft Punk", "Get Lucky"), ("Nobody", "Nothing")]
+    assert listenbrainz.lookup_songs(songs) == [["daft-punk", "pharrell"]]
+
+
+def test_lookup_songs_without_songs_makes_no_call(api):
+    assert listenbrainz.lookup_songs([]) == []
     assert api.sent == []

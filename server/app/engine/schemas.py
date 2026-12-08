@@ -26,9 +26,11 @@ class Track(BaseModel):
 class Playlist(BaseModel):
     tracks: list[Track]
     # Why tracks is empty: none of the seed artists were found, nothing
-    # similar came back, or the genre filters left nothing
-    why_empty: Literal["no_seeds", "no_similar", "no_genre_match"] | None = None
-    # For "Made from": the seed artists that were found, or the genres for a
-    # playlist made without artists
+    # similar came back, the genre filters left nothing, or the username was
+    # the only way in and ListenBrainz has no such user or no stats for it yet
+    why_empty: Literal["no_seeds", "no_similar", "no_genre_match", "no_user", "no_user_stats"] | None = None
+    # For "Made from": the seed artists that were used, whether typed, from
+    # pasted songs or from the username, or the genres for a playlist made
+    # without artists
     made_from: list[str] = Field(default_factory=list)
 
