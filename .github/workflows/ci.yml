@@ -73,6 +73,24 @@ jobs:
       - name: Run tests
         run: pytest -q --block-network
 
+      # The website's copy of the API schema must match the API, so its
+      # client knows every endpoint. Fails if someone changed the API but
+      # didn't update the website's copy.
+      - name: Website's API schema is up to date
+        run: |
+          python - <<'EOF'
+          import json, sys
+          from app.main import app
+          saved = json.load(open("../client/src/api/openapi.json"))
+          if json.loads(json.dumps(app.openapi())) != saved:
+              sys.exit(
+                  "The API changed, but client/src/api/openapi.json didn't.\n"
+                  "Fix: start the backend (docker compose up), then in client/ run\n"
+                  "  npm run api:update\n"
+                  "and commit the two changed files in client/src/api/."
+              )
+          EOF
+
   website:
     name: Website build
     runs-on: ubuntu-latest
@@ -99,6 +117,16 @@ jobs:
       # Check the code for common mistakes.
       - name: Lint
         run: npm run lint
+
+      # schema.d.ts must be made from the saved openapi.json. Fails if
+      # someone updated one without the other.
+      - name: API client is up to date
+        run: |
+          npm run api:types
+          git diff --exit-code src/api/schema.d.ts || {
+            echo "src/api/schema.d.ts is out of date. Run 'npm run api:types' in client/ and commit it."
+            exit 1
+          }
 
       # Make sure the website builds without errors.
       - name: Build
