@@ -5,7 +5,8 @@ from urllib.parse import quote
 BASE = "https://api.listenbrainz.org/1"
 LABS_BASE = "https://labs.api.listenbrainz.org"
 SIMILAR_ALGORITHM = "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30"
-# Asking /metadata/ for 100 artists or songs in one call fails with a 502
+# /metadata/ calls take at most 50 artists or songs: 100 gives a 502, and the
+# song lookup turns down more than 50
 METADATA_PER_CALL = 50
 RADIO_SONGS = 100
 
@@ -57,6 +58,14 @@ def artist_tags(mbids: list[str]) -> dict[str, dict[str, int]]:
         for artist in data
     }
 
+def artist_names(mbids: list[str]) -> dict[str, str]:
+    if not mbids:
+        return {}
+    data = get(f"{BASE}/metadata/artist/", {"artist_mbids": ",".join(mbids)}, headers=_auth())
+    if not data:
+        return {}
+    return {artist["artist_mbid"]: artist["name"] for artist in data if artist.get("name")}
+
 def tag_radio(tags: list[str]) -> list[dict]:
     if not tags:
         return []
@@ -78,3 +87,13 @@ def recording_artists(mbids: list[str]) -> dict[str, str]:
         if credits:
             artists[mbid] = credits[0]["artist_mbid"]
     return artists
+
+def lookup_songs(songs: list[tuple[str, str]]) -> list[list[str]]:
+    # The credited artists of each (artist, title) ListenBrainz could match, in credit order
+    if not songs:
+        return []
+    body = {"recordings": [{"artist_name": artist, "recording_name": title} for artist, title in songs]}
+    data = post(f"{BASE}/metadata/lookup/", body, headers=_auth())
+    if not data:
+        return []
+    return [match["artist_mbids"] for match in data if match.get("artist_mbids")]

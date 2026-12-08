@@ -1,10 +1,12 @@
-"""Engine v1: build a playlist from the artists or genres the user named.
+"""Engine v1: build a playlist from the artists, songs, username or genres the user gave.
 
 seed names -> MBIDs -> similar artists -> genre filters -> sort by the niche slider -> 2 songs each
+pasted songs or a username -> the artists they lead or play most -> the same steps as seed names
 genres only -> songs tagged with them -> their artists -> the same steps from genre filters on
 """
 
-from collections.abc import Callable
+import math
+from collections.abc import Callable, Set
 
 import httpx
 
@@ -12,6 +14,7 @@ from app.ai.schemas import ParsedRequest
 from app.engine.genres import allowed, main_genres, matches_any, song_genres
 from app.engine.resolve import resolve_artist
 from app.engine.schemas import Evidence, Playlist, Track
+from app.engine.taste import Taste, from_songs, from_user
 from app.sources.listenbrainz import (
     METADATA_PER_CALL,
     artist_popularity,
@@ -161,13 +164,20 @@ def pick_tracks(
     candidates: dict[str, dict],
     keep: Callable[[dict, str], bool] | None = None,
     explain: Callable[[dict, str], Evidence] | None = None,
+    known: Set[str] = frozenset(),
+    max_known: int = TARGET_TRACKS,
 ) -> list[Track]:
     """Up to 2 new songs per artist, in order, until the playlist is full.
     keep(song, artist_mbid) can turn a song down, like one in the wrong genre.
-    explain(song, artist_mbid) gives the facts behind a pick."""
+    explain(song, artist_mbid) gives the facts behind a pick. At most max_known
+    songs come from artists in known, and the rest of those artists are skipped."""
     tracks = []
     seen = set()
+    known_picked = 0
     for mbid in ordered:
+        room = max_known - known_picked if mbid in known else TRACKS_PER_ARTIST
+        if room <= 0:
+            continue
         try:
             recordings = artist_top_recordings(mbid)
         except httpx.HTTPError:
@@ -180,15 +190,23 @@ def pick_tracks(
             and (keep is None or keep(rec, mbid))
         ]
         reason = candidates[mbid]["reason"]
-        for rec in new[:TRACKS_PER_ARTIST]:
+        for rec in new[:min(TRACKS_PER_ARTIST, room)]:
             seen.add(rec["recording_mbid"])
             tracks.append(to_track(rec, mbid, reason, explain(rec, mbid) if explain else None))
+            if mbid in known:
+                known_picked += 1
         if len(tracks) >= TARGET_TRACKS:
             break
     return tracks[:TARGET_TRACKS]
 
 
-def build_playlist(request: ParsedRequest, niche: float = 1.0) -> Playlist:
+def build_playlist(
+    request: ParsedRequest,
+    niche: float = 1.0,
+    username: str | None = None,
+    new_to_me: float = 0.0,
+    songs: list[str] | None = None,
+) -> Playlist:
     """The one function the endpoint calls.
 
     niche comes from the "How niche?" slider: 0 is closest matches first,
@@ -196,14 +214,30 @@ def build_playlist(request: ParsedRequest, niche: float = 1.0) -> Playlist:
     (exclude_tags) filter artists and songs. Genres that fit the mood
     (mood_tags) only move matching artists forward.
 
-    Without seed artists, the named genres find the artists instead, or the
+    The seeds are the artists the user named, or else the 5 who lead the most
+    pasted songs, or else the 5 their ListenBrainz username plays most.
+    Without any of those, the named genres find the artists instead, or the
     mood's genres if none were named. Every song then has to be in one of them.
+
+    new_to_me comes from the "New to me" slider: at least that share of the
+    songs are by artists the user doesn't know, judging by their username and
+    pasted songs. 0 does nothing and 1 leaves out every artist they know.
     """
-    seeds = {}
+    pasted = from_songs(songs or [])
+    user: Taste | None = Taste({}, set())
+    # The username is only needed for its seeds or for "New to me"
+    if username and (new_to_me > 0 or not (request.seed_artists or pasted.seeds)):
+        user = from_user(username)
+    known = pasted.known | (user.known if user else set())
+
     if request.seed_artists:
         seeds = resolve_seeds(request.seed_artists)
         if not seeds:
             return Playlist(tracks=[], why_empty="no_seeds")
+    else:
+        seeds = pasted.seeds or (user.seeds if user else {})
+
+    if seeds:
         candidates = find_candidates(seeds)
         if not candidates:
             return Playlist(tracks=[], why_empty="no_similar")
@@ -212,6 +246,8 @@ def build_playlist(request: ParsedRequest, niche: float = 1.0) -> Playlist:
     else:
         wanted = request.tags or request.mood_tags
         if not wanted:
+            if username:
+                return Playlist(tracks=[], why_empty="no_user_stats" if user else "no_user")
             return Playlist(tracks=[], why_empty="no_seeds")
         candidates = find_tag_candidates(wanted)
         if not candidates:
@@ -226,11 +262,12 @@ def build_playlist(request: ParsedRequest, niche: float = 1.0) -> Playlist:
     def fits_genres(song: dict, mbid: str) -> bool:
         return allowed(song_genres(song, genres.get(mbid, set())), wanted, request.exclude_tags)
 
-    seed_mbids = set(seeds.values())
+    # The user knows the seeds, so skip songs they're featured on too. At
+    # "New to me" 1, the same goes for every artist they know
+    skip = set(seeds.values()) | (known if new_to_me >= 1 else set())
 
     def keep(song: dict, mbid: str) -> bool:
-        # The user already knows the seeds, so skip songs they're featured on too
-        if seed_mbids & set(song.get("artist_mbids") or []):
+        if skip & set(song.get("artist_mbids") or []):
             return False
         return not filtering or fits_genres(song, mbid)
 
@@ -253,7 +290,8 @@ def build_playlist(request: ParsedRequest, niche: float = 1.0) -> Playlist:
         )
 
     ordered = mood_first(order_candidates(candidates, popularity, niche), genres, request.mood_tags)
-    tracks = pick_tracks(ordered, candidates, keep=keep, explain=explain)
+    max_known = TARGET_TRACKS - math.ceil(new_to_me * TARGET_TRACKS)
+    tracks = pick_tracks(ordered, candidates, keep=keep, explain=explain, known=known, max_known=max_known)
     if tracks:
         return Playlist(tracks=tracks, made_from=made_from)
     return Playlist(tracks=[], why_empty="no_genre_match" if filtering else "no_similar")

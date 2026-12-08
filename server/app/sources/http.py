@@ -85,8 +85,11 @@ def _request(method: str, url: str, params: dict | None = None, body: dict | Non
             continue
 
         response.raise_for_status()
+        # A 204 means "not ready yet", like a new user's stats, so ask again next time
+        if response.status_code == 204:
+            return None
         try:
-            answer = None if response.status_code == 204 else response.json()
+            answer = response.json()
         except ValueError as e:
             if attempt < MAX_RETRIES:
                 time.sleep(RETRY_BACKOFF * 2 ** attempt)

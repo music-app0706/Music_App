@@ -5,6 +5,7 @@ import pytest
 
 from app.ai.schemas import ParsedRequest
 from app.engine import playlist
+from app.engine.taste import Taste
 
 SEEDS = {"Seed One": "seed-1", "Seed Two": "seed-2"}
 
@@ -74,12 +75,22 @@ def fake_sources(monkeypatch):
     monkeypatch.setattr(playlist, "recording_artists", fake_recording_artists)
 
 
-def build(names, niche=1.0, **request):
-    return playlist.build_playlist(ParsedRequest(seed_artists=names, **request), niche=niche)
+def build(names, niche=1.0, username=None, new_to_me=0.0, songs=None, **request):
+    return playlist.build_playlist(
+        ParsedRequest(seed_artists=names, **request),
+        niche=niche,
+        username=username,
+        new_to_me=new_to_me,
+        songs=songs,
+    )
 
 
 def artists(result):
     return {track.artist_mbid for track in result.tracks}
+
+
+def order(result):
+    return [track.artist_mbid for track in result.tracks]
 
 
 def evidence(result):
@@ -391,3 +402,128 @@ def test_songs_featuring_a_seed_are_skipped(fake_sources, monkeypatch):
 
 def test_songs_without_credits_are_kept():
     assert playlist.leads({"recording_mbid": "r1"}, "rare")
+
+
+class FakeListener:
+    def __init__(self):
+        self.songs = Taste({}, set())
+        self.user = Taste({}, set())  # None means no such user
+        self.users_asked = []
+
+    def from_songs(self, lines):
+        return self.songs if lines else Taste({}, set())
+
+    def from_user(self, username):
+        self.users_asked.append(username)
+        return self.user
+
+
+@pytest.fixture
+def listener(monkeypatch):
+    fake = FakeListener()
+    monkeypatch.setattr(playlist, "from_songs", fake.from_songs)
+    monkeypatch.setattr(playlist, "from_user", fake.from_user)
+    return fake
+
+
+def test_pasted_songs_supply_the_seeds(fake_sources, listener):
+    listener.songs = Taste({"Seed One": "seed-1"}, {"seed-1"})
+    result = build([], songs=["Seed One - Song"])
+    assert result.made_from == ["Seed One"]
+    assert {track.reason for track in result.tracks} == {"Similar to Seed One"}
+
+
+def test_typed_artists_come_before_pasted_songs(fake_sources, listener):
+    listener.songs = Taste({"Seed One": "seed-1"}, {"seed-1"})
+    assert build(["Seed Two"], songs=["Seed One - Song"]).made_from == ["Seed Two"]
+
+
+def test_username_supplies_the_seeds_on_its_own(fake_sources, listener):
+    listener.user = Taste({"Seed Two": "seed-2"}, {"seed-2"})
+    assert build([], username="rob").made_from == ["Seed Two"]
+
+
+def test_pasted_songs_come_before_the_username(fake_sources, listener):
+    listener.songs = Taste({"Seed One": "seed-1"}, {"seed-1"})
+    listener.user = Taste({"Seed Two": "seed-2"}, {"seed-2"})
+    assert build([], username="rob", songs=["Seed One - Song"]).made_from == ["Seed One"]
+    assert listener.users_asked == []
+
+
+def test_pasted_songs_that_match_nothing_fall_back_to_the_username(fake_sources, listener):
+    listener.user = Taste({"Seed Two": "seed-2"}, {"seed-2"})
+    assert build([], username="rob", songs=["Nobody - Nothing"]).made_from == ["Seed Two"]
+
+
+def test_username_is_looked_up_for_new_to_me(fake_sources, listener):
+    build(["Seed One"], username="rob", new_to_me=0.5)
+    assert listener.users_asked == ["rob"]
+
+
+def test_unknown_user_says_no_user(fake_sources, listener):
+    listener.user = None
+    result = build([], username="nobody")
+    assert result.tracks == []
+    assert result.why_empty == "no_user"
+
+
+def test_user_without_stats_says_no_user_stats(fake_sources, listener):
+    assert build([], username="new-user").why_empty == "no_user_stats"
+
+
+def test_genres_are_used_when_the_username_gives_nothing(fake_sources, listener):
+    listener.user = None
+    result = build([], username="nobody", tags=["rock"])
+    assert result.made_from == ["rock"]
+    assert artists(result) == {"famous", "rare"}
+
+
+def test_new_to_me_one_leaves_out_every_known_artist(fake_sources, listener):
+    listener.songs = Taste({}, {"mid"})
+    listener.user = Taste({}, {"rare"})
+    result = build(["Seed One", "Seed Two"], username="rob", new_to_me=1, songs=["Mid - Song"])
+    assert artists(result) == {"famous"}
+
+
+@pytest.mark.parametrize(("new_to_me", "expected"), [
+    (0.5, ["rare", "rare", "famous", "famous"]),
+    (0.75, ["rare", "famous", "famous"]),
+])
+def test_new_to_me_caps_the_share_of_known_artist_songs(fake_sources, listener, monkeypatch, new_to_me, expected):
+    # Least popular first is rare, mid, famous. With 4 songs, 0.5 leaves room
+    # for 2 by known artists and 0.75 for 1, so mid never gets a turn
+    monkeypatch.setattr(playlist, "TARGET_TRACKS", 4)
+    listener.user = Taste({}, {"rare", "mid"})
+    result = build(["Seed One", "Seed Two"], username="rob", new_to_me=new_to_me)
+    assert order(result) == expected
+
+
+def test_known_artists_past_the_cap_are_not_looked_up(fake_sources, listener, monkeypatch):
+    asked = []
+
+    def counting(mbid):
+        asked.append(mbid)
+        return fake_artist_top_recordings(mbid)
+    monkeypatch.setattr(playlist, "artist_top_recordings", counting)
+    listener.user = Taste({}, {"rare"})
+    build(["Seed One", "Seed Two"], username="rob", new_to_me=1)
+    assert asked == ["mid", "famous"]
+
+
+def test_new_to_me_zero_leaves_known_artists_in_place(fake_sources, listener):
+    listener.songs = Taste({}, {"rare"})
+    result = build(["Seed One", "Seed Two"], songs=["Rare - Song"])
+    assert order(result) == ["rare", "rare", "mid", "mid", "famous", "famous"]
+
+
+def test_new_to_me_one_skips_songs_featuring_a_known_artist(fake_sources, listener, monkeypatch):
+    listener.user = Taste({}, {"pharrell"})
+
+    def featuring(mbid):
+        return [
+            {"recording_mbid": f"{mbid}-with-pharrell", "recording_name": "With Pharrell", "artist_mbids": [mbid, "pharrell"]},
+            {"recording_mbid": f"{mbid}-own", "recording_name": "Own", "artist_mbids": [mbid]},
+        ]
+    monkeypatch.setattr(playlist, "artist_top_recordings", featuring)
+    result = build(["Seed One", "Seed Two"], username="rob", new_to_me=1)
+    assert {track.recording_mbid for track in result.tracks} == {"famous-own", "rare-own", "mid-own"}
