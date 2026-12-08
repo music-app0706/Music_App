@@ -351,12 +351,21 @@ function useSecondsSince() {
 // Shown while the playlist is being made. It usually takes under 30 seconds
 // (less for artists it has seen before), so it says so, counts the seconds
 // and shows grey placeholder rows.
-export function PlaylistLoading({ artists = [] }) {
+export function PlaylistLoading({ request = {} }) {
   const seconds = useSecondsSince()
-  const message = artists.length
-    ? `Finding artists similar to ${joinNames(artists)}…`
-    : 'Reading your request and finding artists…'
+  return <LoadingRows seconds={seconds} message={loadingMessage(request)} />
+}
 
+// Says what's happening, based on what was sent.
+function loadingMessage({ artists = [], listenbrainz_username: username, songs }) {
+  if (artists.length) return `Finding artists similar to ${joinNames(artists)}…`
+  if (username) return `Looking at what ${username} listens to…`
+  if (songs?.trim()) return 'Finding artists from your songs…'
+  return 'Reading your request and finding artists…'
+}
+
+// The status line and grey placeholder rows.
+function LoadingRows({ seconds, message }) {
   return (
     <section className="flex flex-col gap-4" aria-busy="true">
       <div className="flex flex-col gap-1" role="status">
