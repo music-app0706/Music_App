@@ -3,7 +3,7 @@ import { Check, Download, Link, Music, ThumbsDown, ThumbsUp } from 'lucide-react
 
 import { rateTrack } from '@/api'
 import { downloadFile, exportFilename, playlistToCsv, playlistToText } from '@/lib/export'
-import { errorMessage, joinNames, shareUrl } from '@/lib/format'
+import { errorMessage, evidenceParts, joinNames, shareUrl } from '@/lib/format'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -76,6 +76,25 @@ function ThumbButtons({ track, rating, onRate }) {
   )
 }
 
+// The facts behind a pick, under its reason, like
+// "6th closest match · 73.7K listeners · fits your mood".
+function Evidence({ evidence }) {
+  const parts = evidenceParts(evidence)
+  if (!parts.length) return null
+  // Each piece stays on one line ("112K listeners" never splits); on narrow
+  // screens the line wraps between pieces instead.
+  return (
+    <p className="text-xs text-muted-foreground">
+      {parts.map((part, index) => (
+        <span key={part}>
+          {index > 0 && ' · '}
+          <span className="whitespace-nowrap">{part}</span>
+        </span>
+      ))}
+    </p>
+  )
+}
+
 // One track: number, cover, song, artist, album and why it was picked.
 // With onRate, it also has 👍/👎 buttons. Thumbs-down tracks are faded.
 function TrackRow({ track, number, rating, onRate }) {
@@ -96,6 +115,7 @@ function TrackRow({ track, number, rating, onRate }) {
           {track.release_name && <> · {track.release_name}</>}
         </p>
         <p className="text-sm">{track.reason}</p>
+        <Evidence evidence={track.evidence} />
       </div>
       {onRate && <ThumbButtons track={track} rating={rating} onRate={onRate} />}
     </li>
