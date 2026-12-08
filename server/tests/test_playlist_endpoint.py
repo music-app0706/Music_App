@@ -4,9 +4,10 @@ from sqlalchemy import delete
 
 from app.ai.schemas import ParsedRequest
 from app.api import playlist as playlist_api
+from app.api.rate_limit import playlist_limiter
 from app.config import settings
 from app.db import SessionLocal
-from app.engine.schemas import Playlist, Track
+from app.engine.schemas import Evidence, Playlist, Track
 from app.main import app
 from app.models import SavedPlaylist
 
@@ -29,15 +30,23 @@ def has_keys(monkeypatch):
     monkeypatch.setattr(settings, "gemini_api_key", "test-key")
 
 
+@pytest.fixture(autouse=True)
+def fresh_rate_limit():
+    # Every test starts with no builds counted against the test client.
+    playlist_limiter.reset()
+
+
 class FakeParser:
     """Stands in for Gemini: remembers the text and returns `result`."""
 
     def __init__(self):
         self.result: ParsedRequest | None = ParsedRequest()
         self.texts: list[str] = []
+        self.artists: list[list[str] | None] = []
 
-    def __call__(self, text: str) -> ParsedRequest | None:
+    def __call__(self, text: str, artists: list[str] | None = None):
         self.texts.append(text)
+        self.artists.append(artists)
         return self.result
 
 
@@ -48,13 +57,13 @@ def parser(monkeypatch):
     return fake
 
 
-def fake_engine(monkeypatch, tracks):
+def fake_engine(monkeypatch, tracks, why_empty=None):
     """Replace the engine where the endpoint uses it, and remember its input."""
     calls = []
 
     def fake_build_playlist(parsed: ParsedRequest, niche: float) -> Playlist:
         calls.append({"parsed": parsed, "niche": niche})
-        return Playlist(tracks=tracks)
+        return Playlist(tracks=tracks, why_empty=why_empty)
 
     monkeypatch.setattr(playlist_api, "build_playlist", fake_build_playlist)
     return calls
@@ -111,6 +120,9 @@ def test_creates_and_saves_playlist(monkeypatch, parser):
         "artists": ["Four Tet", "Burial"],
         "request": "",
         "niche": 0.3,
+        "listenbrainz_username": "",
+        "new_to_me": 0.0,
+        "songs": "",
     }
 
 
@@ -161,6 +173,33 @@ def test_merged_artists_stop_at_five(monkeypatch, parser):
 
     assert response.status_code == 200
     assert calls[0]["parsed"].seed_artists == ["A", "B", "C", "D", "E"]
+    # The user is told which artists didn't fit.
+    assert response.json()["unsupported"] == ["more than 5 artists (left out F, G)"]
+
+
+def test_left_out_artists_come_after_geminis_notes(monkeypatch, parser):
+    fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(seed_artists=["F"], unsupported=["20 songs"])
+
+    response = post_playlist(
+        {"artists": ["A", "B", "C", "D", "E"], "request": "like F, 20 songs"},
+    )
+
+    assert response.json()["unsupported"] == [
+        "20 songs",
+        "more than 5 artists (left out F)",
+    ]
+
+
+def test_nothing_left_out_means_no_note(monkeypatch, parser):
+    fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(seed_artists=["Burial"])
+
+    response = post_playlist(
+        {"artists": ["A", "B", "C", "D", "burial"], "request": "x"}
+    )
+
+    assert response.json()["unsupported"] == []
 
 
 def test_mood_only_request(monkeypatch, parser):
@@ -207,7 +246,7 @@ def test_parse_failure_without_artists_returns_503(monkeypatch, parser):
 
 
 def test_no_tracks_returns_422_and_saves_nothing(monkeypatch):
-    fake_engine(monkeypatch, [])
+    fake_engine(monkeypatch, [], why_empty="no_seeds")
     with SessionLocal() as db:
         before = db.query(SavedPlaylist).count()
 
@@ -220,6 +259,44 @@ def test_no_tracks_returns_422_and_saves_nothing(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    ("why_empty", "words"),
+    [
+        ("no_seeds", "Check the spelling"),
+        ("no_similar", "couldn't find music similar"),
+        ("no_genre_match", "fits the genres you asked for"),
+        (None, "Try different artists"),
+    ],
+)
+def test_empty_playlist_message_says_why(monkeypatch, why_empty, words):
+    fake_engine(monkeypatch, [], why_empty=why_empty)
+
+    response = post_playlist({"artists": ["Burial"]})
+
+    assert response.status_code == 422
+    assert words in response.json()["detail"]
+
+
+def test_no_artists_and_no_genres_suggests_an_artist(monkeypatch, parser):
+    fake_engine(monkeypatch, [], why_empty="no_seeds")
+    parser.result = ParsedRequest(mood="studying")
+
+    response = post_playlist({"request": "something for studying"})
+
+    assert response.status_code == 422
+    assert "Try naming an artist" in response.json()["detail"]
+
+
+def test_genres_only_with_no_match_says_so(monkeypatch, parser):
+    fake_engine(monkeypatch, [], why_empty="no_genre_match")
+    parser.result = ParsedRequest(tags=["ambient"])
+
+    response = post_playlist({"request": "ambient"})
+
+    assert response.status_code == 422
+    assert "couldn't find songs in those genres" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
     "body",
     [
         {},
@@ -229,6 +306,12 @@ def test_no_tracks_returns_422_and_saves_nothing(monkeypatch):
         {"artists": ["a", "b", "c", "d", "e", "f"]},
         {"artists": ["Burial"], "niche": 2},
         {"request": "x" * 301},
+        {"songs": "\n  \n"},
+        {"listenbrainz_username": "   "},
+        {"listenbrainz_username": "x" * 65},
+        {"artists": ["Burial"], "new_to_me": 1.5},
+        {"songs": "\n".join(f"Artist - Song {n}" for n in range(51))},
+        {"songs": "Artist - " + "x" * 200},
     ],
 )
 def test_rejects_bad_input(monkeypatch, parser, body):
@@ -269,3 +352,145 @@ def test_artists_only_works_without_gemini_key(monkeypatch):
     response = post_playlist({"artists": ["Burial"]})
 
     assert response.status_code == 200
+
+
+def test_too_many_playlists_returns_429(monkeypatch):
+    calls = fake_engine(monkeypatch, [TRACK])
+    monkeypatch.setattr(settings, "playlists_per_hour", 2)
+
+    responses = [post_playlist({"artists": ["Burial"]}) for _ in range(3)]
+
+    assert [r.status_code for r in responses] == [200, 200, 429]
+    assert "Try again in 60 minutes" in responses[2].json()["detail"]
+    assert responses[2].headers["Retry-After"] == "3600"
+    assert len(calls) == 2
+
+
+def test_bad_input_does_not_use_up_the_limit(monkeypatch):
+    fake_engine(monkeypatch, [TRACK])
+    monkeypatch.setattr(settings, "playlists_per_hour", 1)
+
+    assert post_playlist({}).status_code == 422
+    assert post_playlist({"artists": ["Burial"]}).status_code == 200
+
+
+def test_another_ip_has_its_own_limit(monkeypatch):
+    fake_engine(monkeypatch, [TRACK])
+    monkeypatch.setattr(settings, "playlists_per_hour", 1)
+    other = TestClient(app, client=("203.0.113.7", 50000))
+
+    assert post_playlist({"artists": ["Burial"]}).status_code == 200
+    response = other.post("/playlist", json={"artists": ["Burial"]})
+
+    assert response.status_code == 200
+    created_ids.append(response.json()["id"])
+
+
+def test_taste_inputs_are_saved(monkeypatch):
+    fake_engine(monkeypatch, [TRACK])
+
+    response = post_playlist(
+        {
+            "artists": ["Burial"],
+            "listenbrainz_username": " rob ",
+            "new_to_me": 0.8,
+            "songs": "Burial - Archangel\n\n  Four Tet - Two Thousand and Seventeen  \n",
+        }
+    )
+
+    assert response.status_code == 200
+    saved = get_saved(response.json()["id"])
+    assert saved.request["listenbrainz_username"] == "rob"
+    assert saved.request["new_to_me"] == 0.8
+    assert "Four Tet - Two Thousand and Seventeen" in saved.request["songs"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"listenbrainz_username": "rob"},
+        {"songs": "Burial - Archangel"},
+    ],
+)
+def test_username_or_songs_alone_are_enough(monkeypatch, body):
+    calls = fake_engine(monkeypatch, [TRACK])
+
+    response = post_playlist(body)
+
+    assert response.status_code == 200
+    assert len(calls) == 1
+
+
+def test_fifty_songs_is_fine(monkeypatch):
+    fake_engine(monkeypatch, [TRACK])
+    songs = "\n".join(f"Artist - Song {n}" for n in range(50)) + "\n\n\n"
+
+    assert post_playlist({"songs": songs}).status_code == 200
+
+
+def test_song_lines_drop_blanks_and_spaces():
+    text = "  Burial - Archangel \n\n\t\nFour Tet - Baby\r\n"
+    assert playlist_api.song_lines(text) == ["Burial - Archangel", "Four Tet - Baby"]
+
+
+def test_full_windows_paste_gets_the_clear_message(monkeypatch):
+    fake_engine(monkeypatch, [TRACK])
+    line = "A" * 200
+    fifty = "\r\n\r\n".join([line] * 50)
+    fifty_one = "\r\n\r\n".join([line] * 51)
+
+    assert post_playlist({"songs": fifty}).status_code == 200
+    response = post_playlist({"songs": fifty_one})
+    assert response.status_code == 422
+    assert "Paste up to 50 songs" in response.text
+
+
+@pytest.mark.parametrize(
+    ("slider", "popularity", "expected"),
+    [
+        (0.5, "niche", 0.8),  # "nothing too famous" moves the slider up
+        (0.9, "niche", 0.9),  # but never back down
+        (0.5, "popular", 0.2),  # "hits" moves it down
+        (0.1, "popular", 0.1),  # but never back up
+        (0.5, None, 0.5),  # no popularity words: the slider as set
+    ],
+)
+def test_popularity_words_move_the_slider(
+    monkeypatch, parser, slider, popularity, expected
+):
+    calls = fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(seed_artists=["Burial"], popularity=popularity)
+
+    response = post_playlist({"request": "like Burial", "niche": slider})
+
+    assert response.status_code == 200
+    assert calls[0]["niche"] == expected
+    # Popularity words aren't something we "can't do yet".
+    assert response.json()["unsupported"] == []
+
+
+def test_gemini_sees_the_typed_artists(monkeypatch, parser):
+    fake_engine(monkeypatch, [TRACK])
+
+    post_playlist({"artists": [" Fela Kuti "], "request": "something to dance to"})
+
+    assert parser.texts == ["something to dance to"]
+    assert parser.artists == [["Fela Kuti"]]
+
+
+def test_reason_is_explained_from_the_evidence(monkeypatch, parser):
+    explained = TRACK.model_copy(
+        update={
+            "evidence": Evidence(
+                similar_to="Four Tet", match_rank=2, listeners=6270, mood_match=True
+            )
+        }
+    )
+    fake_engine(monkeypatch, [explained])
+    parser.result = ParsedRequest(seed_artists=["Four Tet"], mood="late night")
+
+    response = post_playlist({"request": "Four Tet for late night"})
+
+    expected = "Similar to Four Tet, and fits “late night”"
+    assert response.json()["tracks"][0]["reason"] == expected
+    assert get_saved(response.json()["id"]).tracks[0]["reason"] == expected

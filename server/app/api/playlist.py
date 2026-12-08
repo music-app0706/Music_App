@@ -1,12 +1,21 @@
 import logging
+import math
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import (
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy.orm import Session
 
+from app.ai.explain import explain
 from app.ai.parser import parse_request
 from app.ai.schemas import ParsedRequest
+from app.api.rate_limit import client_ip, playlist_limiter
 from app.config import settings
 from app.db import get_db
 from app.engine.playlist import build_playlist
@@ -25,6 +34,16 @@ ArtistName = Annotated[
 ]
 # What the user typed in the mood box: spaces trimmed, may be empty.
 RequestText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+# A ListenBrainz username: spaces trimmed, may be empty.
+Username = Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)]
+
+MAX_SONGS = 50
+MAX_SONG_LINE = 200
+
+
+def song_lines(text: str) -> list[str]:
+    """The pasted-songs box as one song per line, without blank lines."""
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 class PlaylistRequest(BaseModel):
@@ -33,11 +52,39 @@ class PlaylistRequest(BaseModel):
     request: RequestText = ""
     # The "How niche?" slider: 0 is closest matches first, 1 is least popular first.
     niche: float = Field(default=0.5, ge=0, le=1)
+    # Their ListenBrainz username, to use their listening history.
+    listenbrainz_username: Username = ""
+    # The "New to me" slider: 0 is no effect, 1 leaves out every artist they
+    # already know (their top ListenBrainz artists and pasted songs' artists).
+    new_to_me: float = Field(default=0.0, ge=0, le=1)
+    # The pasted-songs box as typed, one song per line ("Artist - Title").
+    # The hard cap only stops huge pastes. It leaves room for blank lines and
+    # Windows line endings, so the 50-song and 200-character checks below
+    # are the ones a real paste runs into, with their clearer messages.
+    songs: str = Field(default="", max_length=MAX_SONGS * MAX_SONG_LINE * 2)
+
+    @field_validator("songs")
+    @classmethod
+    def songs_fit(cls, text: str) -> str:
+        lines = song_lines(text)
+        if len(lines) > MAX_SONGS:
+            raise ValueError(f"Paste up to {MAX_SONGS} songs.")
+        if any(len(line) > MAX_SONG_LINE for line in lines):
+            raise ValueError(f"Each song can be up to {MAX_SONG_LINE} characters.")
+        return text
 
     @model_validator(mode="after")
-    def needs_artists_or_request(self) -> Self:
-        if not self.artists and not self.request:
-            raise ValueError("Name an artist or say what you're in the mood for.")
+    def needs_some_input(self) -> Self:
+        if not (
+            self.artists
+            or self.request
+            or self.listenbrainz_username
+            or song_lines(self.songs)
+        ):
+            raise ValueError(
+                "Name an artist, say what you're in the mood for, "
+                "add your ListenBrainz username or paste some songs."
+            )
         return self
 
 
@@ -51,14 +98,60 @@ class PlaylistResponse(BaseModel):
     parse_failed: bool = False
 
 
-def merge_artists(typed: list[str], found: list[str]) -> list[str]:
-    """Typed artists first, then ones found in the text, without repeats."""
+def merge_artists(typed: list[str], found: list[str]) -> tuple[list[str], list[str]]:
+    """Typed artists first, then ones found in the text, without repeats.
+
+    Returns the first MAX_SEEDS, and the ones that didn't fit.
+    """
     merged: dict[str, str] = {}
     for name in typed + found:
         name = name.strip()
         if name:
             merged.setdefault(name.casefold(), name)
-    return list(merged.values())[:MAX_SEEDS]
+    names = list(merged.values())
+    return names[:MAX_SEEDS], names[MAX_SEEDS:]
+
+
+# What to tell the user when the engine finds nothing, by Playlist.why_empty.
+EMPTY_MESSAGES = {
+    "no_seeds": "We couldn't find any of those artists. Check the spelling.",
+    "no_similar": "We couldn't find music similar to those artists. Try another artist.",
+    "no_genre_match": (
+        "Nothing similar to those artists fits the genres you asked for. "
+        "Try fewer genres or different artists."
+    ),
+}
+NO_ARTISTS_MESSAGE = (
+    "We couldn't make a playlist from that yet. Try naming an artist you like."
+)
+GENRES_ONLY_MESSAGE = (
+    "We couldn't find songs in those genres. "
+    "Try a different genre, or name an artist you like."
+)
+FALLBACK_MESSAGE = "We couldn't make a playlist from that. Try different artists."
+
+# Words like "underground" or "hits" in the mood box move the niche slider
+# at least this far toward their end. The slider still wins if it's further.
+NICHE_WORDS_AT_LEAST = 0.8
+POPULAR_WORDS_AT_MOST = 0.2
+
+
+def niche_for(slider: float, popularity: str | None) -> float:
+    """The niche value to build with: the slider, moved by the user's words."""
+    if popularity == "niche":
+        return max(slider, NICHE_WORDS_AT_LEAST)
+    if popularity == "popular":
+        return min(slider, POPULAR_WORDS_AT_MOST)
+    return slider
+
+
+def empty_message(why_empty: str | None, had_artists: bool) -> str:
+    if not had_artists:
+        # Without artists, the engine finds songs by genre instead.
+        if why_empty == "no_genre_match":
+            return GENRES_ONLY_MESSAGE
+        return NO_ARTISTS_MESSAGE
+    return EMPTY_MESSAGES.get(why_empty, FALLBACK_MESSAGE)
 
 
 # A plain def, not async def: a build waits on the network for several
@@ -66,7 +159,9 @@ def merge_artists(typed: list[str], found: list[str]) -> list[str]:
 # the server keeps answering in the meantime.
 @router.post("/playlist")
 def create_playlist(
-    body: PlaylistRequest, db: Annotated[Session, Depends(get_db)]
+    body: PlaylistRequest,
+    http_request: Request,
+    db: Annotated[Session, Depends(get_db)],
 ) -> PlaylistResponse:
     # Without a token every ListenBrainz call fails and the engine returns
     # no tracks, which would look like "artists not found". Fail loudly instead.
@@ -74,13 +169,25 @@ def create_playlist(
         logger.error("LISTENBRAINZ_TOKEN is not set in server/.env")
         raise HTTPException(503, "The server is missing its ListenBrainz token.")
 
+    # Counted here, after the input is checked, so a mistyped form doesn't
+    # use up a build. Builds that find nothing still count: they cost the same.
+    wait = playlist_limiter.check(client_ip(http_request), settings.playlists_per_hour)
+    if wait is not None:
+        minutes = math.ceil(wait / 60)
+        raise HTTPException(
+            429,
+            "You've made a lot of playlists in the last hour. "
+            f"Try again in {minutes} minute{'' if minutes == 1 else 's'}.",
+            headers={"Retry-After": str(math.ceil(wait))},
+        )
+
     parsed = ParsedRequest()
     parse_failed = False
     if body.request:
         if not settings.gemini_api_key:
             logger.error("GEMINI_API_KEY is not set in server/.env")
             raise HTTPException(503, "The server is missing its Gemini key.")
-        result = parse_request(body.request)
+        result = parse_request(body.request, artists=body.artists)
         if result is None:
             if not body.artists:
                 raise HTTPException(
@@ -92,15 +199,27 @@ def create_playlist(
         else:
             parsed = result
 
-    parsed.seed_artists = merge_artists(body.artists, parsed.seed_artists)
-    playlist = build_playlist(parsed, niche=body.niche)
+    parsed.seed_artists, left_out = merge_artists(body.artists, parsed.seed_artists)
+    unsupported = list(parsed.unsupported)
+    if left_out:
+        unsupported.append(
+            f"more than {MAX_SEEDS} artists (left out {', '.join(left_out)})"
+        )
+
+    # TODO: once William's taste-input PR is merged, also pass
+    # username=body.listenbrainz_username or None, new_to_me=body.new_to_me
+    # and songs=song_lines(body.songs) or None. Until then build_playlist
+    # doesn't take them, so they're only saved with the playlist.
+    playlist = build_playlist(parsed, niche=niche_for(body.niche, parsed.popularity))
 
     if not playlist.tracks:
-        if parsed.seed_artists:
-            detail = "We couldn't find any of those artists. Check the spelling."
-        else:
-            detail = "We couldn't make a playlist from that yet. Try naming an artist you like."
-        raise HTTPException(422, detail)
+        raise HTTPException(
+            422, empty_message(playlist.why_empty, bool(parsed.seed_artists))
+        )
+
+    # The line under each song, from the facts behind its pick (#55).
+    for track in playlist.tracks:
+        track.reason = explain(track, mood=parsed.mood)
 
     saved = SavedPlaylist(
         tracks=playlist.model_dump()["tracks"],
@@ -113,6 +232,6 @@ def create_playlist(
     return PlaylistResponse(
         id=saved.id,
         tracks=playlist.tracks,
-        unsupported=parsed.unsupported,
+        unsupported=unsupported,
         parse_failed=parse_failed,
     )

@@ -18,6 +18,7 @@
             ],
             "year_min": 1980,
             "year_max": 1989,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -36,6 +37,7 @@
             "mood_tags": [],
             "year_min": 1990,
             "year_max": 1999,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -61,6 +63,7 @@
             ],
             "year_min": 2000,
             "year_max": 2004,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -79,6 +82,7 @@
             "mood_tags": [],
             "year_min": 1950,
             "year_max": 1969,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -97,6 +101,7 @@
             "mood_tags": [],
             "year_min": 2015,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -121,6 +126,7 @@
             ],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -145,6 +151,7 @@
             ],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -167,6 +174,7 @@
             ],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -190,6 +198,7 @@
             ],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -213,6 +222,7 @@
             ],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -229,14 +239,13 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": "niche",
             "seed_artists": [
                 "Radiohead"
             ],
-            "unsupported": [
-                "less famous"
-            ]
+            "unsupported": []
         },
-        "notes": "Seed artist is clear. Niche level comes from the slider, not Gemini; niche words go to unsupported so the app can point the user to the slider. Don't add Radiohead's genres to tags; the user didn't name a genre, the seed carries it."
+        "notes": "Seed artist is clear. 'less famous' sets popularity to niche, which moves the niche slider; it isn't unsupported. Don't add Radiohead's genres to tags; the user didn't name a genre, the seed carries it."
     },
     {
         "id": 12,
@@ -249,6 +258,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [
                 "Phoebe Bridgers",
                 "Big Thief"
@@ -268,6 +278,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [
                 "Queen"
             ],
@@ -286,6 +297,7 @@
             "mood_tags": [],
             "year_min": 1990,
             "year_max": 1999,
+            "popularity": null,
             "seed_artists": [
                 "Kendrick Lamar"
             ],
@@ -304,6 +316,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [
                 "Daft Punk",
                 "Tame Impala"
@@ -325,12 +338,11 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": "niche",
             "seed_artists": [],
-            "unsupported": [
-                "really obscure"
-            ]
+            "unsupported": []
         },
-        "notes": "'indie folk' is an explicit tag. Niche level comes from the slider, not Gemini; niche words go to unsupported so the app can point the user to the slider."
+        "notes": "'indie folk' is an explicit tag. 'really obscure' sets popularity to niche, which moves the niche slider; it isn't unsupported."
     },
     {
         "id": 17,
@@ -343,12 +355,11 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": "niche",
             "seed_artists": [],
-            "unsupported": [
-                "deep cuts only, no hits"
-            ]
+            "unsupported": []
         },
-        "notes": "Pure niche request, no genre, so everything else is empty. Niche level comes from the slider, not Gemini; niche words go to unsupported so the app can point the user to the slider."
+        "notes": "Pure niche request, no genre, so everything else is empty. popularity is niche; it isn't unsupported."
     },
     {
         "id": 18,
@@ -363,12 +374,11 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": "popular",
             "seed_artists": [],
-            "unsupported": [
-                "popular, everyone knows"
-            ]
+            "unsupported": []
         },
-        "notes": "Opposite end of niche (mainstream). Tag lowercased. Niche level comes from the slider, not Gemini; niche words go to unsupported so the app can point the user to the slider."
+        "notes": "Opposite end of niche (mainstream). Tag lowercased. popularity is popular; it isn't unsupported."
     },
     {
         "id": 19,
@@ -381,6 +391,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -397,6 +408,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -420,6 +432,7 @@
             ],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -440,6 +453,7 @@
             "mood_tags": [],
             "year_min": 1990,
             "year_max": 1999,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -458,6 +472,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -476,6 +491,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -492,6 +508,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": [
                 "no vocals"
@@ -510,6 +527,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": [
                 "120 BPM"
@@ -528,6 +546,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": [
                 "released this week"
@@ -546,6 +565,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": [
                 "add to Spotify"
@@ -564,6 +584,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": [
                 "5 songs"
@@ -582,6 +603,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -598,15 +620,15 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": "niche",
             "seed_artists": [
                 "Radiohead"
             ],
             "unsupported": [
-                "only songs by Radiohead",
-                "deep cuts"
+                "only songs by Radiohead"
             ]
         },
-        "notes": "The user wants Radiohead's OWN songs, but seed artists are excluded from playlists, so the app would silently give the opposite. Radiohead still goes in seed_artists (similar artists are the closest we can do), and 'only Radiohead songs' goes in unsupported so the app can explain. 'Deep cuts' is niche, which also goes to unsupported (slider)."
+        "notes": "The user wants Radiohead's OWN songs, but seed artists are excluded from playlists, so the app would silently give the opposite. Radiohead still goes in seed_artists (similar artists are the closest we can do), and 'only Radiohead songs' goes in unsupported so the app can explain. 'Deep cuts' is niche, which also goes to unsupported (slider). Since popularity was added, 'deep cuts' sets popularity to niche, but wanting only Radiohead's own songs is still unsupported."
     },
     {
         "id": 32,
@@ -621,6 +643,7 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": [
                 "excluding Arctic Monkeys"
@@ -641,6 +664,7 @@
             "mood_tags": [],
             "year_min": 1995,
             "year_max": 1999,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": []
         },
@@ -659,11 +683,91 @@
             "mood_tags": [],
             "year_min": null,
             "year_max": null,
+            "popularity": null,
             "seed_artists": [],
             "unsupported": [
                 "1700s"
             ]
         },
         "notes": "Tests the year_min 1900 minimum, invalid year goes in unsupported and the year is null"
+    },
+    {
+        "id": 35,
+        "category": "niche",
+        "prompt": "late night, nothing too famous",
+        "expected": {
+            "tags": [],
+            "exclude_tags": [],
+            "mood": "late night",
+            "mood_tags": [
+                "ambient",
+                "downtempo",
+                "trip hop",
+                "chillout",
+                "dark ambient",
+                "lo-fi",
+                "future garage",
+                "jazz",
+                "electronic",
+                "dream pop",
+                "slowcore"
+            ],
+            "year_min": null,
+            "year_max": null,
+            "popularity": "niche",
+            "seed_artists": [],
+            "unsupported": []
+        },
+        "notes": "From the onboarding test on #101. 'nothing too famous' is popularity, not unsupported. Overlap check on mood_tags: any one listed late-night genre passes."
+    },
+    {
+        "id": 36,
+        "category": "seed_mood",
+        "prompt": "Fela Kuti, something to dance to",
+        "expected": {
+            "tags": [],
+            "exclude_tags": [],
+            "mood": "dancing",
+            "mood_tags": [
+                "afrobeat",
+                "afro-funk",
+                "afrobeats",
+                "highlife",
+                "funk"
+            ],
+            "year_min": null,
+            "year_max": null,
+            "popularity": null,
+            "seed_artists": [
+                "Fela Kuti"
+            ],
+            "unsupported": []
+        },
+        "notes": "Mood genres should fit the named artist (afrobeat family), not generic 'dance' or 'club', which pull dance-punk and dance-rock to the front (#99). Overlap check: any one listed genre passes."
+    },
+    {
+        "id": 37,
+        "category": "seed_mood",
+        "prompt": "Burial but for a rainy morning",
+        "expected": {
+            "tags": [],
+            "exclude_tags": [],
+            "mood": "rainy morning",
+            "mood_tags": [
+                "ambient",
+                "future garage",
+                "dub techno",
+                "downtempo",
+                "ambient dub"
+            ],
+            "year_min": null,
+            "year_max": null,
+            "popularity": null,
+            "seed_artists": [
+                "Burial"
+            ],
+            "unsupported": []
+        },
+        "notes": "Mood genres close to Burial's sound. Overlap check: any one listed genre passes."
     }
 ]
