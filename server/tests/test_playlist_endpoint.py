@@ -57,13 +57,27 @@ def parser(monkeypatch):
     return fake
 
 
-def fake_engine(monkeypatch, tracks, why_empty=None):
+def fake_engine(monkeypatch, tracks, why_empty=None, made_from=None):
     """Replace the engine where the endpoint uses it, and remember its input."""
     calls = []
 
-    def fake_build_playlist(parsed: ParsedRequest, niche: float) -> Playlist:
-        calls.append({"parsed": parsed, "niche": niche})
-        return Playlist(tracks=tracks, why_empty=why_empty)
+    def fake_build_playlist(
+        parsed: ParsedRequest,
+        niche: float,
+        username: str | None = None,
+        new_to_me: float = 0.0,
+        songs: list[str] | None = None,
+    ) -> Playlist:
+        calls.append(
+            {
+                "parsed": parsed,
+                "niche": niche,
+                "username": username,
+                "new_to_me": new_to_me,
+                "songs": songs,
+            }
+        )
+        return Playlist(tracks=tracks, why_empty=why_empty, made_from=made_from or [])
 
     monkeypatch.setattr(playlist_api, "build_playlist", fake_build_playlist)
     return calls
@@ -494,3 +508,61 @@ def test_reason_is_explained_from_the_evidence(monkeypatch, parser):
     expected = "Similar to Four Tet, and fits “late night”"
     assert response.json()["tracks"][0]["reason"] == expected
     assert get_saved(response.json()["id"]).tracks[0]["reason"] == expected
+
+
+def test_taste_inputs_reach_the_engine(monkeypatch):
+    calls = fake_engine(monkeypatch, [TRACK])
+
+    post_playlist(
+        {
+            "listenbrainz_username": " rob ",
+            "new_to_me": 0.6,
+            "songs": "Burial - Archangel\n\n Four Tet - Baby \n",
+        }
+    )
+
+    assert calls[0]["username"] == "rob"
+    assert calls[0]["new_to_me"] == 0.6
+    assert calls[0]["songs"] == ["Burial - Archangel", "Four Tet - Baby"]
+
+
+def test_no_taste_inputs_send_none(monkeypatch):
+    calls = fake_engine(monkeypatch, [TRACK])
+
+    post_playlist({"artists": ["Burial"]})
+
+    assert calls[0]["username"] is None
+    assert calls[0]["new_to_me"] == 0.0
+    assert calls[0]["songs"] is None
+
+
+def test_made_from_is_saved(monkeypatch):
+    fake_engine(monkeypatch, [TRACK], made_from=["Burial", "Four Tet"])
+
+    response = post_playlist({"songs": "Burial - Archangel"})
+
+    assert get_saved(response.json()["id"]).made_from == ["Burial", "Four Tet"]
+    shared = client.get(f"/playlists/{response.json()['id']}").json()
+    assert shared["made_from"] == ["Burial", "Four Tet"]
+
+
+@pytest.mark.parametrize(
+    ("body", "why_empty", "words"),
+    [
+        (
+            {"listenbrainz_username": "nobody"},
+            "no_user",
+            "couldn't find that ListenBrainz",
+        ),
+        ({"listenbrainz_username": "newbie"}, "no_user_stats", "hasn't worked out"),
+        ({"songs": "not a song"}, "no_seeds", "couldn't match any of those songs"),
+        ({"request": "something"}, "no_seeds", "Try naming an artist"),
+    ],
+)
+def test_taste_input_empty_messages(monkeypatch, body, why_empty, words):
+    fake_engine(monkeypatch, [], why_empty=why_empty)
+
+    response = post_playlist(body)
+
+    assert response.status_code == 422
+    assert words in response.json()["detail"]

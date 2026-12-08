@@ -145,8 +145,29 @@ def niche_for(slider: float, popularity: str | None) -> float:
     return slider
 
 
-def empty_message(why_empty: str | None, had_artists: bool) -> str:
+NO_USER_MESSAGE = "We couldn't find that ListenBrainz username. Check the spelling."
+NO_USER_STATS_MESSAGE = (
+    "ListenBrainz hasn't worked out that user's listening stats yet. "
+    "Try again later, or name some artists you like."
+)
+NO_SONGS_MATCHED_MESSAGE = (
+    "We couldn't match any of those songs. "
+    "Write each one as “Artist - Title”, one per line."
+)
+
+
+def empty_message(
+    why_empty: str | None, had_artists: bool, had_songs: bool = False
+) -> str:
+    # Only when the username was the only way in (see Playlist.why_empty).
+    if why_empty == "no_user":
+        return NO_USER_MESSAGE
+    if why_empty == "no_user_stats":
+        return NO_USER_STATS_MESSAGE
     if not had_artists:
+        # Pasted songs were given but none of them matched.
+        if had_songs and why_empty == "no_seeds":
+            return NO_SONGS_MATCHED_MESSAGE
         # Without artists, the engine finds songs by genre instead.
         if why_empty == "no_genre_match":
             return GENRES_ONLY_MESSAGE
@@ -206,15 +227,21 @@ def create_playlist(
             f"more than {MAX_SEEDS} artists (left out {', '.join(left_out)})"
         )
 
-    # TODO: once William's taste-input PR is merged, also pass
-    # username=body.listenbrainz_username or None, new_to_me=body.new_to_me
-    # and songs=song_lines(body.songs) or None. Until then build_playlist
-    # doesn't take them, so they're only saved with the playlist.
-    playlist = build_playlist(parsed, niche=niche_for(body.niche, parsed.popularity))
+    songs = song_lines(body.songs)
+    playlist = build_playlist(
+        parsed,
+        niche=niche_for(body.niche, parsed.popularity),
+        username=body.listenbrainz_username or None,
+        new_to_me=body.new_to_me,
+        songs=songs or None,
+    )
 
     if not playlist.tracks:
         raise HTTPException(
-            422, empty_message(playlist.why_empty, bool(parsed.seed_artists))
+            422,
+            empty_message(
+                playlist.why_empty, bool(parsed.seed_artists), had_songs=bool(songs)
+            ),
         )
 
     # The line under each song, from the facts behind its pick (#55).
@@ -225,6 +252,8 @@ def create_playlist(
         tracks=playlist.model_dump()["tracks"],
         request=body.model_dump(),
         parsed_request=parsed.model_dump(),
+        # For "Made from" on shared pages: the artists or genres the engine used.
+        made_from=playlist.made_from,
     )
     db.add(saved)
     db.commit()
