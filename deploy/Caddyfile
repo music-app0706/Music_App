@@ -1,0 +1,52 @@
+# How Caddy serves SideStream on the live server.
+# Caddy gets and renews the HTTPS certificate for {$DOMAIN} by itself.
+# DOMAIN comes from deploy/.env (like sidestream.app, or localhost for testing).
+
+{$DOMAIN} {
+	# Shrink text files (HTML, JavaScript, CSS, JSON) before sending them.
+	encode zstd gzip
+
+	# The API: /api/... goes to the backend with /api taken off,
+	# the same as the dev server (client/vite.config.js).
+	handle_path /api/* {
+		reverse_proxy api:8000
+	}
+
+	# The website. Any address that isn't a real file gets index.html,
+	# so share links like /p/x7Kq2m3Lp9A open the page.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	# Built files have a fingerprint in their name, so browsers can keep
+	# them for a year. index.html is never cached, so updates show up.
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	@page path / /index.html /p/*
+	header @page Cache-Control "no-cache"
+
+	# Basic safety headers.
+	header {
+		# Always use HTTPS from now on.
+		Strict-Transport-Security "max-age=31536000"
+		# Don't guess file types, don't show the site inside other sites,
+		# and only send our address to other sites, not the full link.
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Don't say which web server this is.
+		-Server
+	}
+
+	# Log each request (shown by `docker compose logs caddy`).
+	log
+}
+
+# To also answer on www.<domain> (only once a www DNS record points here),
+# add this block:
+#
+# www.{$DOMAIN} {
+# 	redir https://{$DOMAIN}{uri} permanent
+# }

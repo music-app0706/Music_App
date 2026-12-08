@@ -1,0 +1,6 @@
+# Files Docker leaves out when building the website image.
+node_modules
+dist
+.env
+Dockerfile
+.dockerignore
