@@ -43,6 +43,58 @@
         }
       }
     },
+    "/playlists/{playlist_id}/refine": {
+      "post": {
+        "summary": "Refine Playlist",
+        "description": "Make a new playlist from a saved one plus a change (\"more upbeat\").\n\nGemini reads the original request and every change so far, oldest\nfirst. Whatever the changes don't mention stays: the artists, username,\npasted songs and sliders. The result is a new playlist with its own id,\nso the original and its share link never change. Songs thumbed down on\nthe original are left out.",
+        "operationId": "refine_playlist_playlists__playlist_id__refine_post",
+        "parameters": [
+          {
+            "name": "playlist_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Playlist Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefineRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/playlists/{playlist_id}": {
       "get": {
         "summary": "Get Saved Playlist",
@@ -298,8 +350,8 @@
           },
           "niche": {
             "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
+            "maximum": 1,
+            "minimum": 0,
             "title": "Niche",
             "default": 0.5
           },
@@ -311,10 +363,10 @@
           },
           "new_to_me": {
             "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
+            "maximum": 1,
+            "minimum": 0,
             "title": "New To Me",
-            "default": 0.0
+            "default": 0
           },
           "songs": {
             "type": "string",
@@ -390,6 +442,21 @@
         ],
         "title": "RatingResponse"
       },
+      "RefineRequest": {
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Request"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request"
+        ],
+        "title": "RefineRequest"
+      },
       "SavedPlaylistResponse": {
         "properties": {
           "id": {
@@ -419,6 +486,13 @@
             "type": "string",
             "title": "Request"
           },
+          "refinements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Refinements"
+          },
           "ratings": {
             "additionalProperties": {
               "type": "boolean"
@@ -434,6 +508,7 @@
           "created_at",
           "made_from",
           "request",
+          "refinements",
           "ratings"
         ],
         "title": "SavedPlaylistResponse"

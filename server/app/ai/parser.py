@@ -38,6 +38,13 @@ The message may start with a line "Artists the user typed: ..." listing
 artists from a separate box on the page, then "Request: ..." with what they
 wrote. Treat the typed artists exactly like artists named in the request.
 
+After those there may be "Change: ..." lines, oldest first: follow-ups the
+user asked for after seeing their playlist. Apply them in order on top of the
+request. A change replaces only what it contradicts: "like another artist
+instead" replaces the artists, "more upbeat" replaces the mood, "more niche"
+sets popularity. Everything a change doesn't mention stays as it was,
+including the typed artists. Fill every field for the final, combined request.
+
 If the message contains nothing about music at all, return every field empty.
 A message that only asks for something on the unsupported list (for example
 an action like saving or sharing a playlist) is still about music: record it
@@ -137,20 +144,31 @@ def fix_pre_1900_years(parsed: ParsedRequest) -> ParsedRequest:
     return parsed
 
 
-def gemini_input(text: str, artists: list[str] | None = None) -> str:
+def gemini_input(
+    text: str, artists: list[str] | None = None, changes: list[str] | None = None
+) -> str:
     """What Gemini reads: the request, after any artists typed in their own
-    box, so mood genres can fit those artists (Fela Kuti + dance -> afrobeat)."""
-    if not artists:
+    box (so mood genres can fit them: Fela Kuti + dance -> afrobeat), then
+    any follow-up changes from refining the playlist, oldest first."""
+    if not artists and not changes:
         return text
-    return f"Artists the user typed: {', '.join(artists)}\nRequest: {text}"
+    lines = []
+    if artists:
+        lines.append(f"Artists the user typed: {', '.join(artists)}")
+    if text:
+        lines.append(f"Request: {text}")
+    lines += [f"Change: {change}" for change in changes or []]
+    return "\n".join(lines)
 
 
-def parse_request(text: str, artists: list[str] | None = None) -> ParsedRequest | None:
+def parse_request(
+    text: str, artists: list[str] | None = None, changes: list[str] | None = None
+) -> ParsedRequest | None:
     try:
         interaction = get_client().interactions.create(
             model="gemini-3.5-flash-lite",
             system_instruction=SYSTEM_INSTRUCTION,
-            input=gemini_input(text, artists),
+            input=gemini_input(text, artists, changes),
             response_format={
                 "type": "text",
                 "mime_type": "application/json",
