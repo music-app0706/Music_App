@@ -15,8 +15,10 @@ import samplePlaylist from '../sample-playlist.json'
 /** @typedef {import('./schema').paths} Paths */
 /** @typedef {import('./schema').components['schemas']} Schemas */
 
-// Making a playlist usually takes under 30 seconds, so give up only after 90.
-const TIMEOUT_MS = 90_000
+// Making a playlist usually takes under 30 seconds, but the first ones after
+// the API restarts can take well over a minute (its cache starts empty; one
+// took 94 s in testing). So give up only after 3 minutes.
+const TIMEOUT_MS = 180_000
 
 /** @type {import('openapi-fetch').Client<Paths>} */
 const client = createClient({ baseUrl: '/api' })
