@@ -216,6 +216,29 @@ def left_out_note(left_out: list[str]) -> list[str]:
     return [f"more than {MAX_SEEDS} artists (left out {', '.join(left_out)})"]
 
 
+def years_note(year_min: int | None, year_max: int | None) -> list[str]:
+    """A note for unsupported when the request named years.
+
+    The engine doesn't filter by release year yet, so "80s synth stuff"
+    would otherwise be quietly ignored. The years are still saved in
+    parsed_request. Remove this once the engine uses year_min and year_max.
+    """
+    if year_min is None and year_max is None:
+        return []
+    if year_min is not None and year_max is not None:
+        if year_min == year_max:
+            years = f"{year_min}"
+        elif year_min % 10 == 0 and year_max == year_min + 9:
+            years = f"the {year_min}s"
+        else:
+            years = f"{year_min} to {year_max}"
+    elif year_min is not None:
+        years = f"{year_min} on"
+    else:
+        years = f"{year_max} or earlier"
+    return [f"songs from {years}"]
+
+
 # A refined playlist with at least this share of the original's songs
 # counts as unchanged. The engine has no idea of energy or tempo, so a
 # change like "more upbeat" can give the same list back.
@@ -256,6 +279,8 @@ def build_and_save(
                 playlist.why_empty, bool(parsed.seed_artists), had_songs=bool(songs)
             ),
         )
+
+    unsupported = [*unsupported, *years_note(parsed.year_min, parsed.year_max)]
 
     if refining:
         change, original_songs = refining

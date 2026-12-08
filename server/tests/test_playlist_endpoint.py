@@ -782,3 +782,46 @@ def test_a_change_that_gives_new_songs_says_nothing(monkeypatch, parser):
     response = refine(original_id, "like Bonobo instead")
 
     assert response.json()["unsupported"] == []
+
+
+@pytest.mark.parametrize(
+    ("year_min", "year_max", "expected"),
+    [
+        (None, None, []),
+        (1990, 1999, ["songs from the 1990s"]),
+        (1980, 1984, ["songs from 1980 to 1984"]),
+        (1985, 1995, ["songs from 1985 to 1995"]),
+        (1999, 1999, ["songs from 1999"]),
+        (2010, None, ["songs from 2010 on"]),
+        (None, 1979, ["songs from 1979 or earlier"]),
+    ],
+)
+def test_years_note(year_min, year_max, expected):
+    assert playlist_api.years_note(year_min, year_max) == expected
+
+
+def test_years_are_reported_until_the_engine_uses_them(monkeypatch, parser):
+    fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(
+        tags=["synth-pop"], year_min=1980, year_max=1989, unsupported=["20 songs"]
+    )
+
+    response = post_playlist({"request": "80s synth stuff, 20 songs"})
+
+    assert response.json()["unsupported"] == ["20 songs", "songs from the 1980s"]
+    # Still saved, for when the engine can filter by year.
+    saved = get_saved(response.json()["id"])
+    assert saved.parsed_request["year_min"] == 1980
+
+
+def test_years_from_a_refinement_are_reported(monkeypatch, parser):
+    original_id = make_original(monkeypatch, parser, {"artists": ["Burial"]})
+    other = TRACK.model_copy(
+        update={"recording_mbid": "7d2a3c5e-1111-4222-8333-944455556666"}
+    )
+    fake_engine(monkeypatch, [other])
+    parser.result = ParsedRequest(seed_artists=["Burial"], year_min=1990, year_max=1999)
+
+    response = refine(original_id, "more 90s")
+
+    assert response.json()["unsupported"] == ["songs from the 1990s"]
