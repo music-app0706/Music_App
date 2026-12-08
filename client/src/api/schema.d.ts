@@ -21,6 +21,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/playlists/{playlist_id}/refine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refine Playlist
+         * @description Make a new playlist from a saved one plus a change ("more upbeat").
+         *
+         *     Gemini reads the original request and every change so far, oldest
+         *     first. Whatever the changes don't mention stays: the artists, username,
+         *     pasted songs and sliders. The result is a new playlist with its own id,
+         *     so the original and its share link never change. Songs thumbed down on
+         *     the original are left out.
+         */
+        post: operations["refine_playlist_playlists__playlist_id__refine_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/playlists/{playlist_id}": {
         parameters: {
             query?: never;
@@ -154,6 +180,11 @@ export interface components {
             /** Thumbs Up */
             thumbs_up: boolean;
         };
+        /** RefineRequest */
+        RefineRequest: {
+            /** Request */
+            request: string;
+        };
         /** SavedPlaylistResponse */
         SavedPlaylistResponse: {
             /** Id */
@@ -169,6 +200,8 @@ export interface components {
             made_from: string[];
             /** Request */
             request: string;
+            /** Refinements */
+            refinements: string[];
             /** Ratings */
             ratings: {
                 [key: string]: boolean;
@@ -224,6 +257,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PlaylistRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaylistResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refine_playlist_playlists__playlist_id__refine_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playlist_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefineRequest"];
             };
         };
         responses: {

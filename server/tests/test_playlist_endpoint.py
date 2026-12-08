@@ -43,10 +43,17 @@ class FakeParser:
         self.result: ParsedRequest | None = ParsedRequest()
         self.texts: list[str] = []
         self.artists: list[list[str] | None] = []
+        self.changes: list[list[str] | None] = []
 
-    def __call__(self, text: str, artists: list[str] | None = None):
+    def __call__(
+        self,
+        text: str,
+        artists: list[str] | None = None,
+        changes: list[str] | None = None,
+    ):
         self.texts.append(text)
         self.artists.append(artists)
+        self.changes.append(changes)
         return self.result
 
 
@@ -566,3 +573,212 @@ def test_taste_input_empty_messages(monkeypatch, body, why_empty, words):
 
     assert response.status_code == 422
     assert words in response.json()["detail"]
+
+
+# Refining a saved playlist: POST /playlists/{id}/refine
+
+TRACK_TWO = TRACK.model_copy(
+    update={
+        "recording_mbid": "0b3f6f4b-6a1a-4bd3-9c4f-6b8a52b1f0a1",
+        "recording_name": "Near Dark",
+    }
+)
+
+
+def refine(playlist_id: str, text: str):
+    response = client.post(f"/playlists/{playlist_id}/refine", json={"request": text})
+    if response.status_code == 200:
+        created_ids.append(response.json()["id"])
+    return response
+
+
+def make_original(monkeypatch, parser, body: dict) -> str:
+    fake_engine(monkeypatch, [TRACK, TRACK_TWO])
+    parser.result = ParsedRequest(seed_artists=body.get("artists", []))
+    response = post_playlist(body)
+    assert response.status_code == 200
+    return response.json()["id"]
+
+
+def test_refine_makes_a_new_playlist_from_the_original(monkeypatch, parser):
+    original_id = make_original(
+        monkeypatch,
+        parser,
+        {
+            "artists": ["Burial"],
+            "request": "late night",
+            "niche": 0.3,
+            "listenbrainz_username": "rob",
+            "new_to_me": 0.5,
+            "songs": "Four Tet - Baby",
+        },
+    )
+    calls = fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(seed_artists=["Burial"], mood="late night, upbeat")
+
+    response = refine(original_id, " more upbeat ")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] != original_id
+    assert body["parse_failed"] is False
+    # Gemini read the original request, the typed artists and the change.
+    assert parser.texts[-1] == "late night"
+    assert parser.artists[-1] == ["Burial"]
+    assert parser.changes[-1] == ["more upbeat"]
+    # Everything else is built the same way as the original.
+    assert calls[0]["niche"] == 0.3
+    assert calls[0]["username"] == "rob"
+    assert calls[0]["new_to_me"] == 0.5
+    assert calls[0]["songs"] == ["Four Tet - Baby"]
+    # The new playlist remembers where it came from; the shared page shows it.
+    saved = get_saved(body["id"])
+    assert saved.request["refinements"] == ["more upbeat"]
+    assert saved.request["refined_from"] == original_id
+    shared = client.get(f"/playlists/{body['id']}").json()
+    assert shared["request"] == "late night"
+    assert shared["refinements"] == ["more upbeat"]
+    # The original is untouched.
+    assert client.get(f"/playlists/{original_id}").json()["refinements"] == []
+
+
+def test_refining_a_refined_playlist_keeps_every_change(monkeypatch, parser):
+    original_id = make_original(monkeypatch, parser, {"artists": ["Burial"]})
+    fake_engine(monkeypatch, [TRACK])
+    first = refine(original_id, "more upbeat").json()["id"]
+
+    response = refine(first, "no pop")
+
+    assert response.status_code == 200
+    assert parser.changes[-1] == ["more upbeat", "no pop"]
+    assert parser.texts[-1] == ""
+    shared = client.get(f"/playlists/{response.json()['id']}").json()
+    assert shared["refinements"] == ["more upbeat", "no pop"]
+
+
+def test_thumbed_down_songs_are_left_out(monkeypatch, parser):
+    original_id = make_original(monkeypatch, parser, {"artists": ["Burial"]})
+    client.put(
+        f"/playlists/{original_id}/ratings/{TRACK.recording_mbid}",
+        json={"thumbs_up": False},
+    )
+    client.put(
+        f"/playlists/{original_id}/ratings/{TRACK_TWO.recording_mbid}",
+        json={"thumbs_up": True},
+    )
+    fake_engine(monkeypatch, [TRACK, TRACK_TWO])
+
+    response = refine(original_id, "more upbeat")
+
+    ids = [t["recording_mbid"] for t in response.json()["tracks"]]
+    assert ids == [TRACK_TWO.recording_mbid]
+
+
+def test_change_artists_replace_the_typed_ones(monkeypatch, parser):
+    original_id = make_original(monkeypatch, parser, {"artists": ["Burial"]})
+    calls = fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(seed_artists=["Bonobo"])
+
+    refine(original_id, "like Bonobo instead")
+
+    # On a refine, Gemini's list is the whole list (it kept or replaced the
+    # typed artists), so Burial isn't put back in front.
+    assert calls[0]["parsed"].seed_artists == ["Bonobo"]
+
+
+def test_more_niche_moves_the_slider(monkeypatch, parser):
+    original_id = make_original(
+        monkeypatch, parser, {"artists": ["Burial"], "niche": 0.4}
+    )
+    calls = fake_engine(monkeypatch, [TRACK])
+    parser.result = ParsedRequest(seed_artists=["Burial"], popularity="niche")
+
+    refine(original_id, "more niche")
+
+    assert calls[0]["niche"] == 0.8
+
+
+def test_unknown_playlist_is_404(monkeypatch, parser):
+    calls = fake_engine(monkeypatch, [TRACK])
+
+    response = refine("doesNotExist", "more upbeat")
+
+    assert response.status_code == 404
+    assert calls == []
+
+
+@pytest.mark.parametrize("text", ["", "   ", "x" * 301])
+def test_bad_change_is_422(monkeypatch, parser, text):
+    original_id = make_original(monkeypatch, parser, {"artists": ["Burial"]})
+
+    response = refine(original_id, text)
+
+    assert response.status_code == 422
+
+
+def test_change_gemini_cant_read_is_503(monkeypatch, parser):
+    original_id = make_original(monkeypatch, parser, {"artists": ["Burial"]})
+    calls = fake_engine(monkeypatch, [TRACK])
+    parser.result = None
+
+    response = refine(original_id, "more upbeat")
+
+    assert response.status_code == 503
+    assert "couldn't read that change" in response.json()["detail"]
+    assert calls == []
+
+
+def test_refine_needs_the_gemini_key(monkeypatch, parser):
+    original_id = make_original(monkeypatch, parser, {"artists": ["Burial"]})
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+
+    assert refine(original_id, "more upbeat").status_code == 503
+
+
+def test_refines_count_toward_the_rate_limit(monkeypatch, parser):
+    monkeypatch.setattr(settings, "playlists_per_hour", 2)
+    original_id = make_original(monkeypatch, parser, {"artists": ["Burial"]})
+    fake_engine(monkeypatch, [TRACK])
+
+    assert refine(original_id, "more upbeat").status_code == 200
+    assert refine(original_id, "no pop").status_code == 429
+
+
+def test_playlist_saved_without_a_request_is_too_old(monkeypatch, parser):
+    fake_engine(monkeypatch, [TRACK])
+    with SessionLocal() as db:
+        old = SavedPlaylist(tracks=[TRACK.model_dump()], request=None)
+        db.add(old)
+        db.commit()
+        created_ids.append(old.id)
+
+    response = refine(old.id, "more upbeat")
+
+    assert response.status_code == 422
+    assert "too old to change" in response.json()["detail"]
+
+
+def test_a_change_that_gives_the_same_songs_says_so(monkeypatch, parser):
+    original_id = make_original(monkeypatch, parser, {"artists": ["Burial"]})
+    fake_engine(monkeypatch, [TRACK, TRACK_TWO])
+    parser.result = ParsedRequest(seed_artists=["Burial"], mood="upbeat")
+
+    response = refine(original_id, "more upbeat")
+
+    assert response.status_code == 200
+    assert response.json()["unsupported"] == [
+        "“more upbeat” (it didn't change the songs)"
+    ]
+
+
+def test_a_change_that_gives_new_songs_says_nothing(monkeypatch, parser):
+    original_id = make_original(monkeypatch, parser, {"artists": ["Burial"]})
+    other = TRACK.model_copy(
+        update={"recording_mbid": "7d2a3c5e-1111-4222-8333-944455556666"}
+    )
+    fake_engine(monkeypatch, [other])
+    parser.result = ParsedRequest(seed_artists=["Bonobo"])
+
+    response = refine(original_id, "like Bonobo instead")
+
+    assert response.json()["unsupported"] == []

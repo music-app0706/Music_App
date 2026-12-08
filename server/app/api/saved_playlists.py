@@ -35,6 +35,9 @@ class SavedPlaylistResponse(BaseModel):
     made_from: list[str]
     # The mood text as typed.
     request: str
+    # Changes asked for after seeing the playlist, oldest first ("more
+    # upbeat"), for a playlist made with POST /playlists/{id}/refine.
+    refinements: list[str]
     # Thumbs so far: recording_mbid -> true (up) or false (down).
     # Songs with no rating aren't listed.
     ratings: dict[str, bool]
@@ -77,6 +80,7 @@ def get_saved_playlist(
         created_at=playlist.created_at,
         made_from=made_from,
         request=request.get("request", ""),
+        refinements=request.get("refinements", []),
         ratings={rating.recording_mbid: rating.thumbs_up for rating in ratings},
     )
 
