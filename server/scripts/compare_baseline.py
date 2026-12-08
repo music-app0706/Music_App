@@ -50,7 +50,7 @@ def verdict(results: list[dict]) -> dict:
 
 
 def compare_profile(names: list[str], niche: float) -> dict:
-    seeds = engine.resolve_seeds(names)
+    seeds, _ = engine.resolve_seeds(names)
     candidates = engine.find_candidates(seeds)
     listeners = engine.get_popularity(list(candidates))
     ours = engine.build_playlist(ParsedRequest(seed_artists=names), niche=niche).tracks

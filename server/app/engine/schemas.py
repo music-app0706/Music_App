@@ -25,12 +25,19 @@ class Track(BaseModel):
 
 class Playlist(BaseModel):
     tracks: list[Track]
-    # Why tracks is empty: none of the seed artists were found, nothing
-    # similar came back, the genre filters left nothing, or the username was
-    # the only way in and ListenBrainz has no such user or no stats for it yet
-    why_empty: Literal["no_seeds", "no_similar", "no_genre_match", "no_user", "no_user_stats"] | None = None
+    # Why tracks is empty: none of the seed artists were found, looking them
+    # up failed (so trying again may work), nothing similar came back, the
+    # genre filters left nothing, or the username was the only way in and
+    # ListenBrainz has no such user or no stats for it yet
+    why_empty: Literal[
+        "no_seeds", "lookup_failed", "no_similar", "no_genre_match", "no_user", "no_user_stats"
+    ] | None = None
     # For "Made from": the seed artists that were used, whether typed, from
     # pasted songs or from the username, or the genres for a playlist made
     # without artists
     made_from: list[str] = Field(default_factory=list)
+    # Problems that didn't stop the playlist, for the endpoint to mention: the
+    # username wasn't found or has no stats yet, or some artists couldn't be
+    # looked up
+    notes: list[Literal["no_user", "no_user_stats", "lookup_failed"]] = Field(default_factory=list)
 
