@@ -1,6 +1,6 @@
 import re
 from datetime import date
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -76,6 +76,10 @@ class ParsedRequest(BaseModel):
     year_min: int | None = Field(default=None, ge=1900, le=CURRENT_YEAR)
 
     year_max: int | None = Field(default=None, ge=1900, le=CURRENT_YEAR)
+
+    # "niche" for "underground", "nothing too famous"; "popular" for "hits".
+    # The endpoint moves the niche slider toward that end.
+    popularity: Literal["niche", "popular"] | None = None
 
     seed_artists: list[str] = Field(default_factory=list, max_length=5)
 

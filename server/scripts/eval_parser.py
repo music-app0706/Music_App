@@ -59,6 +59,12 @@ def check_year(field: str, expected: int | None, got: int | None) -> str | None:
     return f"{field}: expected {expected} (±1), got {got}"
 
 
+def check_value(field: str, expected: str | None, got: str | None) -> str | None:
+    if expected == got:
+        return None
+    return f"{field}: expected {expected}, got {got}"
+
+
 CHECKS = [
     ("tags", check_exact),
     ("exclude_tags", check_exact),
@@ -66,6 +72,7 @@ CHECKS = [
     ("mood_tags", check_overlap),
     ("year_min", check_year),
     ("year_max", check_year),
+    ("popularity", check_value),
     ("seed_artists", check_exact),
     ("unsupported", check_presence),
 ]

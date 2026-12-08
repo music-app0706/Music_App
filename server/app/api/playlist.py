@@ -130,6 +130,20 @@ GENRES_ONLY_MESSAGE = (
 )
 FALLBACK_MESSAGE = "We couldn't make a playlist from that. Try different artists."
 
+# Words like "underground" or "hits" in the mood box move the niche slider
+# at least this far toward their end. The slider still wins if it's further.
+NICHE_WORDS_AT_LEAST = 0.8
+POPULAR_WORDS_AT_MOST = 0.2
+
+
+def niche_for(slider: float, popularity: str | None) -> float:
+    """The niche value to build with: the slider, moved by the user's words."""
+    if popularity == "niche":
+        return max(slider, NICHE_WORDS_AT_LEAST)
+    if popularity == "popular":
+        return min(slider, POPULAR_WORDS_AT_MOST)
+    return slider
+
 
 def empty_message(why_empty: str | None, had_artists: bool) -> str:
     if not had_artists:
@@ -173,7 +187,7 @@ def create_playlist(
         if not settings.gemini_api_key:
             logger.error("GEMINI_API_KEY is not set in server/.env")
             raise HTTPException(503, "The server is missing its Gemini key.")
-        result = parse_request(body.request)
+        result = parse_request(body.request, artists=body.artists)
         if result is None:
             if not body.artists:
                 raise HTTPException(
@@ -196,7 +210,7 @@ def create_playlist(
     # username=body.listenbrainz_username or None, new_to_me=body.new_to_me
     # and songs=song_lines(body.songs) or None. Until then build_playlist
     # doesn't take them, so they're only saved with the playlist.
-    playlist = build_playlist(parsed, niche=body.niche)
+    playlist = build_playlist(parsed, niche=niche_for(body.niche, parsed.popularity))
 
     if not playlist.tracks:
         raise HTTPException(
