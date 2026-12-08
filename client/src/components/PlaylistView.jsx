@@ -368,6 +368,9 @@ function useSecondsSince() {
   return seconds
 }
 
+// When the loading message changes to "Taking longer than usual".
+const SLOW_AFTER_SECONDS = 30
+
 // Shown while the playlist is being made. It usually takes under 30 seconds
 // (less for artists it has seen before), so it says so, counts the seconds
 // and shows grey placeholder rows.
@@ -391,7 +394,10 @@ function LoadingRows({ seconds, message }) {
       <div className="flex flex-col gap-1" role="status">
         <p className="font-medium">{message}</p>
         <p className="text-sm text-muted-foreground">
-          This usually takes under 30 seconds.{' '}
+          {/* After 30 seconds, say why it's slow, so it doesn't look stuck. */}
+          {seconds < SLOW_AFTER_SECONDS
+            ? 'This usually takes under 30 seconds.'
+            : 'Taking longer than usual. Right after the app restarts, it can take a couple of minutes.'}{' '}
           <span className="tabular-nums">{seconds}s</span>
         </p>
       </div>
