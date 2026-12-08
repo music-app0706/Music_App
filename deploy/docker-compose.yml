@@ -1,0 +1,78 @@
+# Runs SideStream on the live server: the database, the API, and Caddy
+# (which serves the website over HTTPS and forwards /api to the API).
+# For your own computer, use the docker-compose.yml in the project folder.
+#
+# From the project folder on the server:
+#   docker compose -f deploy/docker-compose.yml up -d --build   start or update
+#   docker compose -f deploy/docker-compose.yml logs -f         watch the logs
+#   docker compose -f deploy/docker-compose.yml ps              see what's running
+#
+# Settings: deploy/.env (domain, database password) and server/.env (API
+# keys). See deploy/README.md.
+
+name: sidestream
+
+services:
+  # The database. Not reachable from the internet: only the API talks to it.
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: music
+      POSTGRES_DB: music_app
+      # Must be set in deploy/.env. Stops with an error if it isn't.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U music -d music_app"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The API. Not reachable from the internet either: only Caddy talks to it.
+  api:
+    build: ../server
+    restart: unless-stopped
+    # API keys (LISTENBRAINZ_TOKEN, GEMINI_API_KEY, PLAYLISTS_PER_HOUR).
+    env_file:
+      - ../server/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://music:${POSTGRES_PASSWORD}@db:5432/music_app
+    depends_on:
+      db:
+        condition: service_healthy
+    # Create or update the tables, then start the API.
+    # --proxy-headers takes each visitor's real address from Caddy, so the
+    # playlists-per-hour limit (#94) counts each visitor separately. Trusting
+    # any address ('*') is safe only because nothing but Caddy can reach the API.
+    # One process only: the API cache and the rate limit live in its memory.
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'
+
+  # Caddy: the website, HTTPS certificates, and forwarding /api to the API.
+  # The only part open to the internet (ports 80 and 443).
+  web:
+    build: ../client
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Keeps the HTTPS certificates when Caddy restarts. Without it Caddy
+      # would ask for new ones every time and could hit Let's Encrypt's limits.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
