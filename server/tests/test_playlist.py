@@ -365,3 +365,29 @@ def test_made_from_lists_the_genres_without_artists(fake_sources):
 
 def test_made_from_lists_the_mood_genres_when_they_found_the_artists(fake_sources):
     assert build([], mood_tags=["country"]).made_from == ["country"]
+
+
+def test_songs_the_artist_is_only_featured_on_are_skipped(fake_sources, monkeypatch):
+    def with_a_feature(mbid):
+        return [
+            {"recording_mbid": f"{mbid}-feature", "recording_name": "Feature", "artist_mbids": ["someone-famous", mbid]},
+            {"recording_mbid": f"{mbid}-own", "recording_name": "Own", "artist_mbids": [mbid]},
+        ]
+    monkeypatch.setattr(playlist, "artist_top_recordings", with_a_feature)
+    result = build(["Seed One", "Seed Two"])
+    assert {track.recording_mbid for track in result.tracks} == {"famous-own", "rare-own", "mid-own"}
+
+
+def test_songs_featuring_a_seed_are_skipped(fake_sources, monkeypatch):
+    def featuring_the_seed(mbid):
+        return [
+            {"recording_mbid": f"{mbid}-with-seed", "recording_name": "With Seed", "artist_mbids": [mbid, "seed-1"]},
+            {"recording_mbid": f"{mbid}-own", "recording_name": "Own", "artist_mbids": [mbid]},
+        ]
+    monkeypatch.setattr(playlist, "artist_top_recordings", featuring_the_seed)
+    result = build(["Seed One", "Seed Two"])
+    assert {track.recording_mbid for track in result.tracks} == {"famous-own", "rare-own", "mid-own"}
+
+
+def test_songs_without_credits_are_kept():
+    assert playlist.leads({"recording_mbid": "r1"}, "rare")
