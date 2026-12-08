@@ -70,11 +70,10 @@ def test_errors_are_not_cached(network):
     assert len(network.calls) == 2
 
 
-def test_no_content_is_cached_too(network):
+def test_no_content_is_not_cached(network):
     network.statuses = [204]
     assert http.get(LB) is None
-    assert http.get(LB) is None
-    assert len(network.calls) == 1
+    assert http.get(LB) == {"call": 2}
 
 
 def test_old_answers_are_fetched_again(network, monkeypatch):
