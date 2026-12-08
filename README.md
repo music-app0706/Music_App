@@ -1,26 +1,42 @@
 # Music_App
 
-Tell the app what music you like and what you're in the mood for, and it
-makes a playlist of real tracks from artists you probably haven't heard.
+**SideStream**: tell it what music you like and what you're in the mood for,
+and it makes a playlist of real tracks from artists you probably haven't heard.
 
 ## Setup
 
+About 10 minutes the first time, most of it making the two API keys and
+waiting for downloads.
+
 ### What you need
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/), to run the API and database
-- Node.js 22 or newer, to run the website
-- Python 3.14, only if you want to run the tests or scripts outside Docker
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), running, for the API and database
+- Node.js 22 or newer, for the website
+- Python 3.14, only to run the tests or scripts outside Docker
+- **Mac users: check whether another Postgres is running** (Postgres.app or
+  Homebrew), with `lsof -i :5432`. If anything shows up, also do the
+  "Another Postgres" step below. Otherwise the tests fail with
+  `role "music" does not exist`.
 
-### 1. Add your API keys
+### 1. Get the code
+
+```bash
+git clone https://github.com/music-app0706/Music_App.git
+cd Music_App
+```
+
+### 2. Add your API keys (required)
 
 ```bash
 cp server/.env.example server/.env
 ```
 
-Then open `server/.env` and fill in `LISTENBRAINZ_TOKEN` and `GEMINI_API_KEY`.
-The file says where to get each one. Never commit `server/.env`.
+Open `server/.env` and fill in `LISTENBRAINZ_TOKEN` and `GEMINI_API_KEY`.
+The file says where to get each one (both are free). Without them, making a
+playlist fails with "The server is missing its ListenBrainz token". Never
+commit `server/.env`.
 
-### 2. Start the API and database
+### 3. Start the API and database
 
 ```bash
 docker compose up --build
@@ -29,9 +45,9 @@ docker compose up --build
 The database tables are created automatically. Check it's working at
 http://localhost:8000/health, which should show `{"status":"ok"}`.
 
-### 3. Start the website
+### 4. Start the website
 
-In a second terminal:
+In a second terminal, from the `Music_App` folder:
 
 ```bash
 cd client
@@ -39,9 +55,24 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173.
+Open http://localhost:5173 and make a playlist. **The first ones after the
+API starts can take up to a minute**, because nothing is cached yet. After
+that, most take 10–20 seconds.
+
+### Another Postgres on your computer (Postgres.app, Homebrew)
+
+Two settings move our database to port 5433, so the two don't clash:
+
+1. `cp .env.example .env`, then in `.env` set `POSTGRES_PORT=5433`.
+2. In `server/.env`, uncomment the `DATABASE_URL` line and change `5432` to `5433`.
+
+Then run `docker compose up -d` again. The API inside Docker isn't affected;
+the second setting is for the tests and scripts you run yourself.
 
 ### Running the tests
+
+The database tests need the database running (`docker compose up -d db` is
+enough). Then:
 
 ```bash
 cd server
@@ -51,15 +82,23 @@ pip install -e ".[dev]"
 pytest
 ```
 
+All tests should pass. If many fail with `role "music" does not exist`, see
+"Another Postgres" above.
+
 ### If something goes wrong
 
-- **"Port 5432 is already in use"**, or the API can't log in to the database:
-  another Postgres (like Postgres.app) is using that port. Run
-  `cp .env.example .env` and set `POSTGRES_PORT=5433` in `.env`.
+- **The API won't start: `Can't locate revision identified by '...'`.** Your
+  database has a migration from another branch that this branch doesn't
+  have (it happens when switching branches). Simplest fix, which erases your
+  local playlists: `docker compose down -v`, then `docker compose up --build`.
 - **Start the database from scratch:** `docker compose down -v`, then
   `docker compose up --build`. This erases everything in your local database.
 - **Changing a database table:** see `server/alembic/README`.
+- **Changing an API endpoint:** afterwards, run `npm run api:update` in
+  `client/` (with the API running) and commit the two changed files in
+  `client/src/api/`. CI checks this. See `client/README.md`.
 - **More on the website:** see `client/README.md`.
+- **Deploying to the live server:** see `deploy/README.md`.
 
 ## Contributing
 
